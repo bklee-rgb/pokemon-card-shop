@@ -16,7 +16,7 @@ header svg{width:92px;height:84px;flex:none;margin-bottom:-6px}
 h1{font-size:34px;line-height:1.05;margin:0}
 #day{margin:4px 0 10px;font-size:14px}
 .wrap{position:relative}#song{position:absolute;right:16px;top:64px;border:2px solid var(--deep);border-radius:12px;background:var(--duck);font-size:14px;font-weight:700;min-height:44px;padding:0 10px}#song[aria-pressed=true]{background:var(--deep);color:#fff}
-#day{max-width:calc(100% - 86px)}#bgm{height:200px;margin-bottom:10px;border-radius:14px;overflow:hidden;background:var(--deep)}#bgm iframe{display:block;width:100%;height:100%;border:0}
+#day{max-width:calc(100% - 86px)}
 nav{display:grid;grid-template-columns:repeat(4,1fr);background:var(--deep);border-radius:16px 16px 0 0;overflow:hidden}
 nav button{border:0;background:none;color:#fff;font-size:clamp(14px,4.4vw,18px);min-height:50px;padding:0 2px;white-space:nowrap}
 nav button[aria-selected=true]{background:#fff;color:var(--deep);border-radius:16px 16px 0 0}
@@ -87,8 +87,7 @@ footer{font-size:14px;margin-top:14px}
 <svg viewBox="0 0 120 110" role="img" aria-label="머리를 감싸 쥔 오리 주인"><path d="M22 110c0-24 14-36 38-36s38 12 38 36z" fill="#f2b51d"/><ellipse cx="60" cy="50" rx="37" ry="34" fill="#fbbf24"/><path d="M60 18c-2-8-8-12-13-13M61 17V3M63 18c3-7 8-11 13-11" stroke="#15293a" stroke-width="3.5" fill="none" stroke-linecap="round"/><path d="M28 63c10-9 54-9 64 0 5 12-12 20-32 20s-37-8-32-20z" fill="#fff0c2" stroke="#dcb96a" stroke-width="2"/><path d="M52 64v3M68 64v3" stroke="#a88335" stroke-width="2.5" stroke-linecap="round"/><circle cx="43" cy="45" r="10" fill="#fff"/><circle cx="77" cy="45" r="10" fill="#fff"/><circle cx="45" cy="46" r="2.6" fill="#15293a"/><circle cx="75" cy="46" r="2.6" fill="#15293a"/><path d="M14 104c-8-22-4-44 10-56 5-3 9 2 7 8-6 14-4 30 2 44zM106 104c8-22 4-44-10-56-5-3-9 2-7 8 6 14 4 30-2 44z" fill="#fbbf24" stroke="#e0a010" stroke-width="2"/></svg>
 <div><h1>고라파덕의 상점</h1><p id="day">시세를 불러오는 중이에요</p></div>
 </header>
-<div id="bgm" hidden><div id="yt"></div></div>
-<button id="song" aria-pressed="false">노래 켜기</button>
+<button id="song" aria-pressed="false">음악 켜기</button>
 <nav role="tablist"><button role="tab" data-t="scan" aria-selected="true">카드 비추기</button><button role="tab" data-t="find" aria-selected="false">이름 찾기</button><button role="tab" data-t="mine" aria-selected="false">내 카드</button><button role="tab" data-t="look" aria-selected="false">닮은꼴</button></nav>
 <main>
 <section id="scan">
@@ -220,8 +219,8 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-zoom]');if
 $('zoom').onclick=()=>$('zoom').close();$('zoom').addEventListener('close',()=>$('zoom').querySelector('img').removeAttribute('src'));
 
 // ── 경고 알람 ── 소리는 화면을 한 번이라도 누른 뒤에만 난다(브라우저 규칙)
-let ac;document.addEventListener('click',()=>{try{ac??=new(window.AudioContext||window.webkitAudioContext)();ac.resume()}catch{}},true);
-function alarm(strong){navigator.vibrate?.(strong?[300,120,300,120,500]:[200,100,200]);if(ac?.state!=='running')return;
+let ac;const sound=()=>ac??=new(window.AudioContext||window.webkitAudioContext)();document.addEventListener('click',()=>{try{sound().resume()}catch{}},true);
+function alarm(strong){navigator.vibrate?.(strong?[300,120,300,120,500]:[200,100,200]);if(ac?.state!=='running')return;hush(strong?2:1);
  for(let i=0;i<(strong?6:2);i++){const o=ac.createOscillator(),v=ac.createGain(),t=ac.currentTime+i*.22;o.type='square';o.frequency.value=strong&&i%2?660:880;v.gain.setValueAtTime(.18,t);v.gain.exponentialRampToValueAtTime(.001,t+.2);o.connect(v).connect(ac.destination);o.start(t);o.stop(t+.2)}}
 $('alarm').querySelector('button').onclick=()=>$('alarm').close();
 // 번호나 그림이 공식 자료와 맞지 않는 일이 되풀이될 때. 잘못 읽었을 수도 있어 '의심'이라고 단정하지 않는다
@@ -292,7 +291,7 @@ function grabPhoto(im,z){const W=im.naturalWidth,H=im.naturalHeight,h=Math.min(H
 async function camOn(){try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'environment',width:{ideal:2560},height:{ideal:1440}}})}
  catch(e){console.error(e);say('카메라를 쓸 수 없어요('+e.name+'). 카메라를 허용해 주거나 ‘사진에서 고르기’를 써 주세요.');return}
  const v=$('video');v.srcObject=stream;await v.play().catch(()=>{});try{await stream.getVideoTracks()[0].applyConstraints({advanced:[{focusMode:'continuous'}]})}catch{}
- v.hidden=false;$('still').hidden=true;$('start').hidden=true;$('guide').hidden=false;$('off').hidden=false;placeGuide();if(songOn)$('cam').scrollIntoView({block:'center'});again();await tools();loop(++gen)}
+ v.hidden=false;$('still').hidden=true;$('start').hidden=true;$('guide').hidden=false;$('off').hidden=false;placeGuide();again();await tools();loop(++gen)}
 function camOff(){gen++;stream?.getTracks().forEach(t=>t.stop());stream=null;$('video').hidden=$('guide').hidden=$('off').hidden=$('lamp').hidden=$('near').hidden=true;$('start').hidden=false;say('');again()}
 // '처음으로': 사진이나 결과가 남아 있고 카메라가 꺼져 있을 때만 보인다
 const again=()=>$('again').hidden=!!stream||$('still').hidden&&!$('result').textContent;
@@ -483,15 +482,28 @@ function hue(r,g,b){const M=Math.max(r,g,b),m=Math.min(r,g,b),d=M-m,s=M?d/M:0;if
 function alike(v,col){const z=v.map((x,i)=>Math.max(-2.2,Math.min(2.2,(x-FACE_M[i])/FACE_S[i])));
  return LOOK.map(p=>{const gap=Math.sqrt(p.z.reduce((s,q,i)=>s+(q-z[i])**2,0)/6),same=!!col&&p.col===col;return{p,same,pt:Math.round(Math.max(40,Math.min(99,100-gap*22+(same?4:0)))),d:gap-(same?.18:0),
   why:p.z.map((q,i)=>[q*z[i]>0?Math.min(Math.abs(q),Math.abs(z[i])):0,i,q>0?0:1]).filter(x=>x[0]>.25).sort((a,b)=>b[0]-a[0]).slice(0,3).map(([,i,k])=>TRAIT[i][k])}}).sort((a,b)=>a.d-b.d)}
-// ── 노래 ── 유튜브 영상. 열자마자 틀어 보고, 브라우저가 막으면 화면을 처음 누를 때 튼다. 끄면 다음에도 꺼진 채로 열린다
-const SONG='zLfliwq-8Lw';let yt=null,played=false,songOn=false;
+// ── 배경음악 ── 새로 지은 멜로디를 앱이 직접 연주한다(음악 파일 없음). 한 바퀴를 미리 만들어 되풀이하므로 카드를 읽는 동안에도 끊기지 않는다.
+// 열자마자 틀어 보고, 브라우저가 막으면 화면을 처음 누를 때 나온다. 끄면 다음에도 꺼진 채로 열린다
+// 한 칸 = 8분음표, 한 마디 = 여덟 칸. '-' 는 앞 음을 이어서, '.' 는 쉼
+const TUNE_A='E5 . G5 E5 C5 . D5 E5 A5 - G5 . E5 - . . F5 . A5 F5 D5 . E5 F5 G5 - D5 . B4 - . . E5 . G5 E5 C6 - B5 - A5 . E5 . C5 D5 E5 . F5 E5 D5 . G5 F5 D5 . C5 - . G4 C5 - . .';
+const TUNE_B='A5 - - F5 C5 - F5 - B5 - - G5 D5 - G5 - G5 . E5 . B4 . E5 . C6 - B5 A5 E5 - - . A5 . A5 G5 F5 - A5 - G5 . G5 F5 D5 - G5 - E5 G5 C6 . G5 E5 C5 . D5 - G5 - B5 - - .';
+const CHORD={C:[48,64,67,72],Am:[45,60,64,69],F:[41,60,65,69],G:[43,59,62,67],Dm:[50,62,65,69],Em:[40,59,64,67]};
+const SONG=[[TUNE_A,'C Am F G C Am Dm C',0],[TUNE_A,'C Am F G C Am Dm C',1],[TUNE_B,'F G Em Am F G C G',1],[TUNE_A,'C Am F G C Am Dm C',1]];
+function makeSong(){const S=60/132/2,R=22050,part=Math.round(64*S*R),out=new Float32Array(part*SONG.length),N=2048;
+ const midi=n=>12*(+n[1]+1)+{C:0,D:2,E:4,F:5,G:7,A:9,B:11}[n[0]],wave=h=>Float32Array.from({length:N},(_,i)=>h.reduce((s,[k,v])=>s+v*Math.sin(2*Math.PI*k*i/N),0));
+ const lead=wave([[1,1.1],[3,.3],[5,.12]]),soft=wave([[1,.8],[3,-.09],[5,.03]]);
+ const note=(w,m,at,len,vol)=>{const i0=Math.round(at*R),n=Math.round(len*R),step=440*2**((m-69)/12)*N/R,fall=Math.pow(.3,1/n),up=R*.006,down=R*.02;let ph=0,v=vol;for(let i=0;i<n&&i0+i<out.length;i++){out[i0+i]+=w[ph|0]*v*Math.min(1,i/up,(n-i)/down);v*=fall;ph+=step;if(ph>=N)ph-=N}};
+ SONG.forEach(([tune,chords,full],p)=>{const t0=p*part/R,q=tune.split(' ');q.forEach((n,i)=>{if(n==='-'||n==='.')return;let k=1;while(q[i+k]==='-')k++;note(lead,midi(n),t0+i*S,k*S*.92,.16);if(full)note(soft,midi(n)-12,t0+i*S,k*S*.92,.14)});
+  chords.split(' ').forEach((c,b)=>{const [root,...h]=CHORD[c],t=t0+b*8*S;[0,3,4,6].forEach((i,j)=>note(soft,j===2?root+7:root,t+i*S,S*.9,.34));if(full)for(let i=0;i<8;i++)note(soft,h[[0,1,2,1][i%4]],t+i*S,S*.6,.1)})});
+ const u=sound().createBuffer(1,out.length,R);u.getChannelData(0).set(out);return u}
+let songOn=false,songBuf=null,songSrc=null,songVol=null;const LOUD=.3;
 const songKeep=v=>{try{localStorage.setItem('duckshop_song',v)}catch{}};
-function song(on){songOn=on;$('bgm').hidden=!on;$('song').textContent=on?'노래 끄기':'노래 켜기';$('song').setAttribute('aria-pressed',on);
- if(!on){yt?.destroy?.();yt=null;return}played=false;const make=()=>{if(!songOn||yt)return;$('bgm').innerHTML='<div id="yt"></div>';
-  yt=new YT.Player('yt',{width:'100%',height:'200',videoId:SONG,playerVars:{autoplay:1,playsinline:1,loop:1,playlist:SONG,rel:0},events:{onReady:e=>{e.target.setVolume(45);e.target.playVideo()},onStateChange:e=>{if(e.data===1)played=true},onError:e=>{console.error('노래',e.data);song(false);$('song').textContent='노래를 틀 수 없어요'}}})};
- if(window.YT?.Player)make();else{window.onYouTubeIframeAPIReady=make;if(!$('ytapi')){const t=document.createElement('script');t.id='ytapi';t.src='https://www.youtube.com/iframe_api';t.onerror=()=>{t.remove();song(false)};document.head.append(t)}}}
+async function song(on){songOn=on;$('song').textContent=on?'음악 끄기':'음악 켜기';$('song').setAttribute('aria-pressed',on);if(!on){songSrc?.stop();songSrc=null;return}
+ try{const c=sound(),b=songBuf??=makeSong();if(!songOn||songSrc)return;if(!songVol){songVol=c.createGain();songVol.gain.value=LOUD;songVol.connect(c.destination)}songSrc=c.createBufferSource();songSrc.buffer=b;songSrc.loop=true;songSrc.connect(songVol);songSrc.start()}catch(e){console.error('음악',e);songBuf=null;song(false)}}
+// 경고음이 울리는 동안 음악을 줄인다
+function hush(sec){if(!songVol)return;const g=songVol.gain,t=ac.currentTime;g.cancelScheduledValues(t);g.setTargetAtTime(.03,t,.03);g.setTargetAtTime(LOUD,t+sec,.4)}
 $('song').onclick=()=>{song(!songOn);songKeep(songOn?'on':'off')};
-document.addEventListener('click',e=>{if(songOn&&!played&&e.target.id!=='song')yt?.playVideo?.()},true);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)ac?.suspend();else ac?.resume().catch(()=>{})});
 {let v='';try{v=localStorage.getItem('duckshop_song')}catch{}if(v!=='off')song(true)}
 let lookN=0,lookR=null;const lsay=t=>$('lmsg').textContent=t;
 async function lookPhoto(f){if(!f)return;if(stream)camOff();const n=++lookN,im=$('face');lookR=null;$('lres').textContent='';URL.revokeObjectURL(im.src);im.src=URL.createObjectURL(f);
