@@ -15,7 +15,7 @@ header{display:flex;align-items:flex-end;gap:10px;padding-top:12px}
 header svg{width:92px;height:84px;flex:none;margin-bottom:-6px}
 h1{font-size:34px;line-height:1.05;margin:0}
 #day{margin:4px 0 10px;font-size:14px}
-.wrap{position:relative}#song{position:absolute;right:16px;top:64px;border:2px solid var(--deep);border-radius:12px;background:var(--duck);font-size:14px;font-weight:700;min-height:44px;padding:0 10px}#song[aria-pressed=true]{background:var(--deep);color:#fff}
+.wrap{position:relative}
 #day{max-width:calc(100% - 86px)}
 nav{display:grid;grid-template-columns:repeat(4,1fr);background:var(--deep);border-radius:16px 16px 0 0;overflow:hidden}
 nav button{border:0;background:none;color:#fff;font-size:clamp(14px,4.4vw,18px);min-height:50px;padding:0 2px;white-space:nowrap}
@@ -90,7 +90,6 @@ footer{font-size:14px;margin-top:14px}
 <svg viewBox="0 0 120 110" role="img" aria-label="머리를 감싸 쥔 오리 주인"><path d="M22 110c0-24 14-36 38-36s38 12 38 36z" fill="#f2b51d"/><ellipse cx="60" cy="50" rx="37" ry="34" fill="#fbbf24"/><path d="M60 18c-2-8-8-12-13-13M61 17V3M63 18c3-7 8-11 13-11" stroke="#15293a" stroke-width="3.5" fill="none" stroke-linecap="round"/><path d="M28 63c10-9 54-9 64 0 5 12-12 20-32 20s-37-8-32-20z" fill="#fff0c2" stroke="#dcb96a" stroke-width="2"/><path d="M52 64v3M68 64v3" stroke="#a88335" stroke-width="2.5" stroke-linecap="round"/><circle cx="43" cy="45" r="10" fill="#fff"/><circle cx="77" cy="45" r="10" fill="#fff"/><circle cx="45" cy="46" r="2.6" fill="#15293a"/><circle cx="75" cy="46" r="2.6" fill="#15293a"/><path d="M14 104c-8-22-4-44 10-56 5-3 9 2 7 8-6 14-4 30 2 44zM106 104c8-22 4-44-10-56-5-3-9 2-7 8 6 14 4 30-2 44z" fill="#fbbf24" stroke="#e0a010" stroke-width="2"/></svg>
 <div><h1>고라파덕의 상점</h1><p id="day">시세를 불러오는 중이에요</p></div>
 </header>
-<button id="song" aria-pressed="false">음악 켜기</button>
 <nav role="tablist"><button role="tab" data-t="scan" aria-selected="true">카드 비추기</button><button role="tab" data-t="find" aria-selected="false">이름 찾기</button><button role="tab" data-t="mine" aria-selected="false">내 카드</button><button role="tab" data-t="look" aria-selected="false">닮은꼴</button></nav>
 <main>
 <section id="scan">
@@ -235,7 +234,7 @@ $('zoom').onclick=()=>$('zoom').close();$('zoom').addEventListener('close',()=>$
 
 // ── 경고 알람 ── 소리는 화면을 한 번이라도 누른 뒤에만 난다(브라우저 규칙)
 let ac;const sound=()=>ac??=new(window.AudioContext||window.webkitAudioContext)();document.addEventListener('click',()=>{try{sound().resume()}catch{}},true);
-function alarm(strong){navigator.vibrate?.(strong?[300,120,300,120,500]:[200,100,200]);if(ac?.state!=='running')return;hush(strong?2:1);
+function alarm(strong){navigator.vibrate?.(strong?[300,120,300,120,500]:[200,100,200]);if(ac?.state!=='running')return;
  for(let i=0;i<(strong?6:2);i++){const o=ac.createOscillator(),v=ac.createGain(),t=ac.currentTime+i*.22;o.type='square';o.frequency.value=strong&&i%2?660:880;v.gain.setValueAtTime(.18,t);v.gain.exponentialRampToValueAtTime(.001,t+.2);o.connect(v).connect(ac.destination);o.start(t);o.stop(t+.2)}}
 $('alarm').querySelector('button').onclick=()=>$('alarm').close();
 // 번호나 그림이 공식 자료와 맞지 않는 일이 되풀이될 때. 잘못 읽었을 수도 있어 '의심'이라고 단정하지 않는다
@@ -507,34 +506,7 @@ function measure({p,b,hair,crown}){const e=(a,c)=>Math.hypot(a[0]-c[0],a[1]-c[1]
 // 평균에서 벗어난 방향이 얼마나 같은지(-1~1). 거리로 재면 평범한 포켓몬 몇 마리에 쏠린다
 function alike(v){return LOOK.map(p=>{let s=0,a=0,b=0;p.z.forEach((q,i)=>{if(v[i]===null)return;const w=PART[i][3];s+=w*q*v[i];a+=w*q*q;b+=w*v[i]**2});const c=s/Math.sqrt(a*b||1);
  return{p,c,pt:Math.round(Math.max(50,Math.min(99,64+46*c))),same:p.z.map((q,i)=>[v[i]!==null&&q*v[i]>0?Math.min(Math.abs(q),Math.abs(v[i])):0,i]).filter(x=>x[0]>.4).sort((a,b)=>b[0]-a[0]).map(x=>x[1])}}).sort((a,b)=>b.c-a.c)}
-// ── 배경음악 ── 새로 지은 멜로디를 앱이 직접 연주한다(음악 파일 없음). 한 바퀴를 미리 만들어 되풀이하므로 카드를 읽는 동안에도 끊기지 않는다.
-// 열자마자 틀어 보고, 브라우저가 막으면 화면을 처음 누를 때 나온다. 끄면 다음에도 꺼진 채로 열린다
-// 한 칸 = 8분음표, 한 마디 = 여덟 칸. '-' 는 앞 음을 이어서, '.' 는 쉼
-const TUNE_A='E5 . G5 E5 C5 . D5 E5 A5 - G5 . E5 - . . F5 . A5 F5 D5 . E5 F5 G5 - D5 . B4 - . . E5 . G5 E5 C6 - B5 - A5 . E5 . C5 D5 E5 . F5 E5 D5 . G5 F5 D5 . C5 - . G4 C5 - . .';
-const TUNE_B='A5 - - F5 C5 - F5 - B5 - - G5 D5 - G5 - G5 . E5 . B4 . E5 . C6 - B5 A5 E5 - - . A5 . A5 G5 F5 - A5 - G5 . G5 F5 D5 - G5 - E5 G5 C6 . G5 E5 C5 . D5 - G5 - B5 - - .';
-const CHORD={C:[48,64,67,72],Am:[45,60,64,69],F:[41,60,65,69],G:[43,59,62,67],Dm:[50,62,65,69],Em:[40,59,64,67]};
-const SONG=[[TUNE_A,'C Am F G C Am Dm C',0],[TUNE_A,'C Am F G C Am Dm C',1],[TUNE_B,'F G Em Am F G C G',1],[TUNE_A,'C Am F G C Am Dm C',1]];
-function makeSong(){const S=60/132/2,R=22050,part=Math.round(64*S*R),out=new Float32Array(part*SONG.length),N=2048;
- const midi=n=>12*(+n[1]+1)+{C:0,D:2,E:4,F:5,G:7,A:9,B:11}[n[0]],wave=h=>Float32Array.from({length:N},(_,i)=>h.reduce((s,[k,v])=>s+v*Math.sin(2*Math.PI*k*i/N),0));
- const lead=wave([[1,1.1],[3,.3],[5,.12]]),soft=wave([[1,.8],[3,-.09],[5,.03]]);
- const note=(w,m,at,len,vol)=>{const i0=Math.round(at*R),n=Math.round(len*R),step=440*2**((m-69)/12)*N/R,fall=Math.pow(.3,1/n),up=R*.006,down=R*.02;let ph=0,v=vol;for(let i=0;i<n&&i0+i<out.length;i++){out[i0+i]+=w[ph|0]*v*Math.min(1,i/up,(n-i)/down);v*=fall;ph+=step;if(ph>=N)ph-=N}};
- SONG.forEach(([tune,chords,full],p)=>{const t0=p*part/R,q=tune.split(' ');q.forEach((n,i)=>{if(n==='-'||n==='.')return;let k=1;while(q[i+k]==='-')k++;note(lead,midi(n),t0+i*S,k*S*.92,.16);if(full)note(soft,midi(n)-12,t0+i*S,k*S*.92,.14)});
-  chords.split(' ').forEach((c,b)=>{const [root,...h]=CHORD[c],t=t0+b*8*S;[0,3,4,6].forEach((i,j)=>note(soft,j===2?root+7:root,t+i*S,S*.9,.34));if(full)for(let i=0;i<8;i++)note(soft,h[[0,1,2,1][i%4]],t+i*S,S*.6,.1)})});
- // 소리 파일(WAV)로 만든다. 아이폰은 이렇게 해야 무음 스위치가 켜져 있어도 나온다
- const w=new DataView(new ArrayBuffer(44+out.length*2)),tx=(at,t)=>[...t].forEach((c,i)=>w.setUint8(at+i,c.charCodeAt()));tx(0,'RIFF');w.setUint32(4,36+out.length*2,true);tx(8,'WAVEfmt ');w.setUint32(16,16,true);w.setUint16(20,1,true);w.setUint16(22,1,true);w.setUint32(24,R,true);w.setUint32(28,R*2,true);w.setUint16(32,2,true);w.setUint16(34,16,true);tx(36,'data');w.setUint32(40,out.length*2,true);
- for(let i=0;i<out.length;i++)w.setInt16(44+i*2,Math.max(-1,Math.min(1,out[i]*.8))*32767,true);return new Blob([w.buffer],{type:'audio/wav'})}
-// 버튼 글자는 실제로 소리가 나는지를 따른다. 막혀 있을 때 '끄기'로 보이면 켜려다 끄게 된다
-const tune=new Audio();tune.loop=true;tune.preload='auto';let songOn=true,duck=0,live=false;try{localStorage.removeItem('duckshop_song');songOn=localStorage.getItem('duckshop_music')!=='off'}catch{}
-const songKeep=()=>{try{localStorage.setItem('duckshop_music',songOn?'on':'off')}catch{}};
-const songLook=()=>{const on=live||duck>0;$('song').textContent=on?'음악 끄기':'음악 켜기';$('song').setAttribute('aria-pressed',on)};
-const songPlay=()=>{if(!tune.src)tune.src=URL.createObjectURL(makeSong());return tune.play().then(songLook,e=>{if(e.name!=='NotAllowedError'&&e.name!=='AbortError')console.error('음악',e);live=false;songLook()})};
-tune.onplaying=()=>{live=true;songLook()};tune.onpause=tune.onerror=()=>{live=false;songLook()};
-// 경고음이 울리는 동안 음악을 멈춘다
-function hush(sec){if(!live&&!duck)return;clearTimeout(duck);duck=setTimeout(()=>{duck=0;if(songOn&&!document.hidden)songPlay();else songLook()},sec*1000);tune.pause()}
-$('song').onclick=()=>{const on=live||duck>0;clearTimeout(duck);duck=0;songOn=!on;songKeep();if(on)tune.pause();else songPlay();songLook()};
-document.addEventListener('click',e=>{if(songOn&&!live&&!duck&&e.target.id!=='song')songPlay()});
-document.addEventListener('visibilitychange',()=>{if(document.hidden)tune.pause();else if(songOn)songPlay()});
-setTimeout(()=>{if(songOn&&!live)songPlay()},300);
+try{localStorage.removeItem('duckshop_music')}catch{}
 const lookOpen=new Set(['얼굴 윤곽']);let lookN=0,lookR=null;const lsay=t=>$('lmsg').textContent=t;
 async function lookPhoto(f){if(!f)return;if(stream)camOff();const n=++lookN,im=$('face');lookR=null;$('lres').textContent='';URL.revokeObjectURL(im.src);im.src=URL.createObjectURL(f);
  try{await im.decode()}catch{if(n===lookN){im.hidden=true;$('lintro').hidden=false;lsay('이 사진은 열 수 없어요. 다른 사진을 골라 주세요')}return}if(n!==lookN)return;
