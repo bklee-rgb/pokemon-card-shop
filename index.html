@@ -133,7 +133,16 @@ const FORM=[[/\bMega (?=[A-Z가-힣])/g,'메가'],[/\bAlolan /g,'알로라 '],[/
 const koName=s=>{let r=s.replace(/’/g,"'").replace(rx,m=>dict.get(m));if(r===s)return s;for(const [a,b] of FORM)r=r.replace(a,b);return r};
 
 // ── 시세 자료 ──
-const idb=(mode,fn)=>new Promise(ok=>{try{const o=indexedDB.open('duckshop',1);o.onupgradeneeded=()=>o.result.createObjectStore('s');o.onerror=()=>ok();o.onsuccess=()=>{const r=fn(o.result.transaction('s',mode).objectStore('s'));r.onsuccess=()=>ok(r.result);r.onerror=()=>ok()}}catch{ok()}});
+let dbP;const db=()=>dbP??=new Promise(ok=>{try{const o=indexedDB.open('duckshop',1);o.onupgradeneeded=()=>o.result.createObjectStore('s');o.onerror=()=>ok();o.onsuccess=()=>{o.result.onclose=()=>dbP=null;ok(o.result)}}catch{ok()}});
+const idb=async(mode,fn)=>{const d=await db();if(d)return new Promise(ok=>{try{const r=fn(d.transaction('s',mode).objectStore('s'));r.onsuccess=()=>ok(r.result);r.onerror=()=>ok()}catch{dbP=null;ok()}})};
+// 비교용 공식 그림. 한 번 받은 것은 휴대폰에 기억한다(1500장, 약 40MB 를 넘으면 비우고 다시 모은다)
+const TH=new Map(), tkeys=IDBKeyRange.bound('t','t\uffff');
+async function thumbs(ids){const miss=[...new Set(ids)].filter(id=>!TH.has(id));
+ if(miss.length){const job=(async()=>{const got={};await Promise.all(miss.map(async id=>{const v=await idb('readonly',s=>s.get('t'+id));if(v)got[id]=v}));const ask=miss.filter(id=>!got[id]);
+   await Promise.all([ask.slice(0,12),ask.slice(12)].filter(a=>a.length).map(async a=>{const r=await call('getThumbs',a);for(const id of a)if(r[id]){got[id]=r[id];idb('readwrite',s=>s.put(r[id],'t'+id))}}));return got})();
+  for(const id of miss){const p=job.then(g=>g[id]);p.then(v=>{if(!v)TH.delete(id)},()=>TH.delete(id));TH.set(id,p)}}
+ const out={};await Promise.all(ids.map(async id=>{const v=await TH.get(id);if(v)out[id]=v}));return out}
+idb('readonly',s=>s.count(tkeys)).then(n=>{if(n>1500)idb('readwrite',s=>s.delete(tkeys))});
 async function unpack(b64){const b=Uint8Array.from(atob(b64),c=>c.charCodeAt());return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).json()}
 const key=n=>{const m=/^0*(\d+)\s*\/\s*0*(\d+)$/.exec(n);return m?m[1]+'/'+m[2]:''};
 function use(d){shop=d;byNum=new Map();byId=new Map();
@@ -150,8 +159,10 @@ async function load(){const old=await idb('readonly',s=>s.get('shop'));
 
 // ── 글자 읽기 ──
 let numW,langW;
-const numWorker=()=>numW??=(async()=>{const w=await Tesseract.createWorker('eng');await w.setParameters({tessedit_pageseg_mode:'11',tessedit_char_whitelist:'0123456789/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz '});return w})();
-const langWorker=()=>langW??=Promise.all([Tesseract.createWorker('kor'),Tesseract.createWorker('jpn')]);
+const numWorker=()=>numW??=(async()=>{const w=await Tesseract.createWorker('eng');await w.setParameters({tessedit_pageseg_mode:'11',tessedit_char_whitelist:'0123456789/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz '});return w})().catch(e=>{numW=null;throw e});
+const langWorker=()=>langW??=(async()=>Promise.all([Tesseract.createWorker('kor'),Tesseract.createWorker('jpn')]))().catch(e=>{langW=null;throw e});
+// 앱을 열 때 미리 준비한다(데이터 절약 모드면 카메라를 켤 때 받는다). 빈 그림을 한 번 읽혀 첫 읽기도 빠르게 한다
+const warm=async()=>{if(navigator.connection?.saveData)return;try{const c=cv(300,60);c.getContext('2d').fillRect(0,0,0,0);await(await numWorker()).recognize(c);await langWorker()}catch(e){console.error(e)}};
 const cv=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
 // 번호가 있는 자리만 잘라 글자만 남긴다. 번호는 늘 검은 글자(어두운 바탕이면 흰 테두리)라서
 // 색 바탕은 가장 밝은 색값으로 날리고, 가장자리와 이어진 어두운 바탕은 흰색으로 지운다(fill).
@@ -183,7 +194,7 @@ async function readLang(card){const [kor,jpn]=await langWorker(),eng=await numWo
 function sig(src,sx,sy,sw,sh){const c=cv(16,22),x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(src,sx,sy,sw,sh,0,0,16,22);const d=x.getImageData(0,0,16,22).data,v=[];
  for(let ch=0;ch<3;ch++){const a=[];for(let i=ch;i<d.length;i+=4)a.push(d[i]);const m=a.reduce((p,q)=>p+q)/a.length,s=Math.sqrt(a.reduce((p,q)=>p+(q-m)**2,0))||1;a.forEach(q=>v.push((q-m)/s))}return v}
 const half=src=>{let c=src;while(c.width>200){const n=cv(c.width>>1,c.height>>1);n.getContext('2d').drawImage(c,0,0,n.width,n.height);c=n}return c};
-async function rank(card,list){const ids=list.slice(0,24).map(c=>c.id),th=Object.assign({},...await Promise.all([ids.slice(0,12),ids.slice(12)].filter(a=>a.length).map(a=>call('getThumbs',a))));
+async function rank(card,list){const ids=list.slice(0,24).map(c=>c.id),th=await thumbs(ids);
  const small=half(card),W=small.width,H=small.height,mine=[];
  for(const z of[1,.94,.88])for(const dx of[0,.5,1])for(const dy of[0,.5,1])mine.push(sig(small,W*(1-z)*dx,H*(1-z)*dy,W*z,H*z));
  const out={};await Promise.all(ids.map(async id=>{if(!th[id])return;const im=new Image();im.src=th[id];try{await im.decode()}catch{return}
@@ -227,14 +238,15 @@ function findCard(el,ew,eh,r){const M=.2,W=280,k=W/(r.w*(1+2*M)),H=Math.round((r
  return best&&best.map(([a,b])=>[a/k+X0,b/k+Y0])}
 // 은색 테두리가 바닥색에 묻히면 안쪽 테두리가 잡힌다. 그때를 위해 테두리 폭(2.6mm)만큼 바깥으로 넓힌다
 const grow=q=>{const [a,b,,d]=q,u=(p,s,t)=>[0,1].map(i=>p[i]+(b[i]-a[i])*s*2.6/63+(d[i]-a[i])*t*2.6/88);return[u(q[0],-1,-1),u(q[1],1,-1),u(q[2],1,1),u(q[3],-1,1)]};
-// 네 꼭짓점(왼위·오른위·오른아래·왼아래)을 1000×1397 로 편다
-function flatten(el,ew,eh,q){const xs=q.map(p=>p[0]),ys=q.map(p=>p[1]),x0=Math.max(0,Math.floor(Math.min(...xs))-1),y0=Math.max(0,Math.floor(Math.min(...ys))-1),w=Math.min(ew,Math.ceil(Math.max(...xs))+2)-x0,h=Math.min(eh,Math.ceil(Math.max(...ys))+2)-y0;
+// 네 꼭짓점(왼위·오른위·오른아래·왼아래)을 1000×1397 로 편다. top: 카드의 이 높이부터 아래만 편다(번호 읽기용, 나머지는 빈칸)
+function flatten(el,ew,eh,q,top=0){const [[ax,ay],[bx,by],[cx,cy],[dx,dy]]=q,sx=ax-bx+cx-dx,sy=ay-by+cy-dy,z=(bx-cx)*(dy-cy)-(dx-cx)*(by-cy),g=(sx*(dy-cy)-(dx-cx)*sy)/z,i=((bx-cx)*sy-sx*(by-cy))/z;
+ const A=bx-ax+g*bx,B=dx-ax+i*dx,D=by-ay+g*by,E=dy-ay+i*dy,W=1000,H=1397,R0=Math.floor(H*top);
+ const at=(U,V)=>{const k=1/(g*U+i*V+1);return[(A*U+B*V+ax)*k,(D*U+E*V+ay)*k]},pts=[at(0,top),at(1,top),at(1,1),at(0,1)],xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),x0=Math.max(0,Math.floor(Math.min(...xs))-1),y0=Math.max(0,Math.floor(Math.min(...ys))-1),w=Math.min(ew,Math.ceil(Math.max(...xs))+2)-x0,h=Math.min(eh,Math.ceil(Math.max(...ys))+2)-y0;
  const c=cv(w,h),x=c.getContext('2d',{willReadFrequently:true});x.drawImage(el,-x0,-y0,ew,eh);const s=x.getImageData(0,0,w,h).data;
- const [[ax,ay],[bx,by],[cx,cy],[dx,dy]]=q.map(p=>[p[0]-x0,p[1]-y0]),sx=ax-bx+cx-dx,sy=ay-by+cy-dy,z=(bx-cx)*(dy-cy)-(dx-cx)*(by-cy),g=(sx*(dy-cy)-(dx-cx)*sy)/z,i=((bx-cx)*sy-sx*(by-cy))/z;
- const A=bx-ax+g*bx,B=dx-ax+i*dx,D=by-ay+g*by,E=dy-ay+i*dy,W=1000,H=1397,o=cv(W,H),y=o.getContext('2d'),im=y.createImageData(W,H),t=im.data;
- for(let v=0,n=0;v<H;v++)for(let u=0;u<W;u++,n+=4){const U=(u+.5)/W,V=(v+.5)/H,k=1/(g*U+i*V+1),X=Math.min(w-1.001,Math.max(0,(A*U+B*V+ax)*k-.5)),Y=Math.min(h-1.001,Math.max(0,(D*U+E*V+ay)*k-.5)),a=X|0,b=Y|0,f=X-a,e=Y-b,m=(b*w+a)*4,r=m+w*4;
+ const o=cv(W,H),y=o.getContext('2d',{willReadFrequently:true}),im=y.createImageData(W,H-R0),t=im.data;
+ for(let v=R0,n=0;v<H;v++)for(let u=0;u<W;u++,n+=4){const U=(u+.5)/W,V=(v+.5)/H,k=1/(g*U+i*V+1),X=Math.min(w-1.001,Math.max(0,(A*U+B*V+ax)*k-x0-.5)),Y=Math.min(h-1.001,Math.max(0,(D*U+E*V+ay)*k-y0-.5)),a=X|0,b=Y|0,f=X-a,e=Y-b,m=(b*w+a)*4,r=m+w*4;
   for(let j=0;j<3;j++)t[n+j]=(s[m+j]*(1-f)+s[m+4+j]*f)*(1-e)+(s[r+j]*(1-f)+s[r+4+j]*f)*e;t[n+3]=255}
- y.putImageData(im,0,0);return o}
+ y.putImageData(im,0,R0);return o}
 // 번호 자리가 얼마나 또렷한지. 흔들린 장면은 이웃 점끼리 차이가 작다
 function sharp(el,ew,eh,r){const c=cv(360,72),x=c.getContext('2d',{willReadFrequently:true});x.drawImage(el,r.x,r.y+r.h*.87,r.w,r.w*.2,0,0,360,72);const d=x.getImageData(0,0,360,72).data;let s=0;for(let j=1;j<71;j++)for(let i=1;i<359;i++){const n=(j*360+i)*4+1,l=4*d[n]-d[n-4]-d[n+4]-d[n-1440]-d[n+1440];s+=l*l}return s}
 
@@ -248,11 +260,12 @@ new ResizeObserver(placeGuide).observe($('cam'));
 let dz=1;
 const spot=(ew,eh)=>{const b=box(),k=Math.min(ew/b.W,eh/b.H)/dz,w=b.w*k,h=b.h*k;return{x:ew/2-w/2,y:eh/2-h/2,w,h}};
 function grab(el,ew,eh){const r=spot(ew,eh),c=cv(1000,1397);c.getContext('2d').drawImage(el,r.x,r.y,r.w,r.h,0,0,1000,1397);return c}
-// 짧은 사이 세 장면 중 번호 자리가 가장 또렷한 것을 골라, 테두리를 찾으면 반듯하게 편다. how: 0 찾은 테두리, 1 그보다 테두리 폭만큼 넓게, 2 네모대로 자르기
+// 짧은 사이 세 장면 중 번호 자리가 가장 또렷한 것을 골라, 테두리를 찾으면 반듯하게 편다. how: 0 찾은 테두리, 1 그보다 테두리 폭만큼 넓게, 2 네모대로 자르기.
+// num: 번호 줄만 편 것, full(): 카드 전체. full 은 다음 shot 을 부르기 전에 불러야 한다
 let shots=[];
 async function shot(how=0){const v=$('video'),W=v.videoWidth,H=v.videoHeight,r=spot(W,H);let top=-1;
  for(let i=0;i<3;i++){if(i)await new Promise(f=>setTimeout(f,35));const c=shots[1]??=cv(W,H);if(c.width!==W||c.height!==H){c.width=W;c.height=H}c.getContext('2d',{willReadFrequently:true}).drawImage(v,0,0,W,H);const s=sharp(c,W,H,r);if(s>top){top=s;shots=[c,shots[0]]}}
- const q=how===2?null:findCard(shots[0],W,H,r);return q?flatten(shots[0],W,H,how?grow(q):q):grab(shots[0],W,H)}
+ const q=how===2?null:findCard(shots[0],W,H,r);const p=q&&how?grow(q):q,num=p?flatten(shots[0],W,H,p,.87):grab(shots[0],W,H);return{num,full:()=>p?flatten(shots[0],W,H,p):num}}
 // 손전등과 확대. 휴대폰이 렌즈 확대를 못 하면 화면을 키워 같은 크기로 보이게 한다
 let near=1,zoom0=1;
 const track=()=>stream?.getVideoTracks()[0], caps=()=>track()?.getCapabilities?.()||{};
@@ -270,37 +283,45 @@ function camOff(){gen++;stream?.getTracks().forEach(t=>t.stop());stream=null;$('
 // '처음으로': 사진이나 결과가 남아 있고 카메라가 꺼져 있을 때만 보인다
 const again=()=>$('again').hidden=!!stream||$('still').hidden&&!$('result').textContent;
 function restart(){const im=$('still');URL.revokeObjectURL(im.src);im.removeAttribute('src');im.hidden=true;$('result').textContent='';shown='';odd={};camOff();$('cam').scrollIntoView({block:'nearest'})}
-async function loop(g){odd={};let step=0,seen=[],miss=0,tried=new Set();const v=$('video');say('글자 읽는 도구를 준비하고 있어요');
+async function loop(g){odd={};let step=0,seen=[],miss=0,tried=new Set(),early=null;const v=$('video');
+ const hit=async(k,text,card,once,more)=>{await identify(k,text,card,g,once,more);if(shown===k){seen=[];early=null;tried.clear();tried.add(k)}};say('글자 읽는 도구를 준비하고 있어요');
  try{await numWorker()}catch{say('글자 읽는 도구를 받지 못했어요. 인터넷을 확인해 주세요.');return}
  say('노란 네모에 카드를 꽉 차게 맞춰 주세요');langWorker().catch(()=>{});
  while(g===gen){
   if(!shop||!v.videoWidth||document.hidden||$('scan').hidden){await new Promise(r=>setTimeout(r,300));continue}
-  const card=await shot([0,1,0,2][step%4]),r=await readNum(card,TURN[step++%TURN.length]);if(g!==gen)return;
+  // 번호를 한 번 읽은 카드의 비교 그림이 도착했으면 그림이 확실히 맞는지 본다
+  if(early){const e=early;early=null;if(e.k!==shown&&!seen.slice(-3).some(k=>k&&k!==e.k))await hit(e.k,e.text,e.card,true,[]);if(g!==gen)return}
+  const s=await shot([0,1,0,2][step%4]),r=await readNum(s.num,TURN[step++%TURN.length]);if(g!==gen)return;
   seen.push(r.k);if(seen.length>14)seen.shift();
-  if(r.k){miss=0;if(r.k===shown)odd={};const n=seen.filter(k=>k===r.k).length;if(r.k!==shown&&(n>=2||byNum.has(r.k)&&!tried.has(r.k))){tried.add(r.k);await identify(r.k,r.text,card,g,n<2,n<2?[]:[()=>shot(0),()=>shot(1)]);if(shown===r.k){seen=[];tried.clear();tried.add(r.k)}}}
+  if(r.k){miss=0;if(r.k===shown)odd={};const n=seen.filter(k=>k===r.k).length;if(r.k!==shown&&n>=2)await hit(r.k,r.text,s.full(),false,[async()=>(await shot(0)).full(),async()=>(await shot(1)).full()]);
+   else if(r.k!==shown&&byNum.has(r.k)&&!tried.has(r.k)){tried.add(r.k);const e={k:r.k,text:r.text,card:s.full()};thumbs(ranked(r.k,r.text).slice(0,24).map(c=>c.id)).then(()=>{early=e},e=>console.error(e))}}
   else if(++miss===10&&!shown)say('아래쪽 번호가 또렷하게 보이게, 빛 반사를 피해 주세요');
   else if(miss===13)odd={};
   if(miss>12&&shown){shown='';$('guide').classList.remove('ok');say('다음 카드를 비춰 주세요')}
   await new Promise(r=>setTimeout(r,60))}}
+const coder=text=>{const w=text.toLowerCase().split(/[^a-z0-9]+/);return c=>c.ab.length>1&&w.includes(c.ab.toLowerCase())?1:0};
+const ranked=(k,text)=>{const code=coder(text);return[...byNum.get(k)].sort((a,b)=>code(b)-code(a)||b.date.localeCompare(a.date))};
+// 번호를 확실히 읽었으면 그림을 비교하는 동안 가격부터 보여 준다(temp). 그림이 안 맞으면 지운다.
 // more: 그림이 덜 맞을 때 다시 비교해 볼 다른 자르기(기울어진 정품에 경고가 뜨지 않게).
 // once: 번호를 한 번만 읽었을 때. 그림이 확실히 맞을 때만 받아들인다
 async function identify(k,text,card,g,once,more=[]){
  const all=byNum.get(k),off=()=>{odd[k]=(odd[k]||0)+1;if(stream&&odd[k]===3)suspect(k)};if(!all){if(odd[k]>=3)return;say(`${k} 번호를 읽었는데 목록에 없는 번호예요. 다시 비춰 주세요.`);if(!shown)$('result').innerHTML=`<div class="box warn"><b>목록에 없는 번호: ${esc(k)}</b>잘못 읽었거나, 중국판 전용 상품이거나, 공식 카드가 아닐 수 있어요. 계속 비춰서 같은 번호가 나오면 아래 카드 번호와 비교해 주세요.</div>`;off();return}
  if(!once)say(`${k} 카드를 찾았어요. 그림을 맞춰 보고 있어요`);
- const words=text.toLowerCase().split(/[^a-z0-9]+/),code=c=>c.ab.length>1&&words.includes(c.ab.toLowerCase())?1:0;
- let list=[...all].sort((a,b)=>code(b)-code(a)||b.date.localeCompare(a.date)),score={};
- try{score=await rank(card,list);for(const m of more){if(g!==gen)return;const v=Object.values(score);if(!v.length||Math.max(...v)>=.6)break;const s=await rank(await m(),list);for(const id in s)score[id]=Math.max(score[id]??-1,s[id])}}catch(e){console.error(e)}
- if(g!==gen)return;const pts=c=>(score[c.id]??-1)+code(c)*.15-(/Shadowless|Miscellaneous|Jumbo|Deck Exclusive/i.test(c.set)||/[(\[]/.test(c.name)?.12:0);list.sort((a,b)=>pts(b)-pts(a));
+ const code=coder(text),list=ranked(k,text);let score={},temp=null;
+ const drop=()=>{if(temp&&$('result').contains(temp.root)){$('result').textContent='';shown='';again()}};
+ if(!once&&!odd[k]){temp={list:[...list],lang:'',auto:'읽는 중',temp:true};local(list[0]);show($('result'),temp)}
+ try{score=await rank(card,list);for(const m of more){if(g!==gen)break;const v=Object.values(score);if(!v.length||Math.max(...v)>=.6)break;const s=await rank(await m(),list);for(const id in s)score[id]=Math.max(score[id]??-1,s[id])}}catch(e){console.error(e)}
+ if(g!==gen){drop();return}const pts=c=>(score[c.id]??-1)+code(c)*.15-(/Shadowless|Miscellaneous|Jumbo|Deck Exclusive/i.test(c.set)||/[(\[]/.test(c.name)?.12:0);list.sort((a,b)=>pts(b)-pts(a));
  const best=score[list[0].id]??null;console.log('그림',k,list.slice(0,4).map(c=>[c.name,c.set,score[c.id]]));
  if(once&&!(best>=.6))return;
- if(best!==null&&best<.3&&!code(list[0])){say('그림이 맞지 않아요. 카드를 네모에 맞춰 다시 비춰 주세요');off();return}
+ if(best!==null&&best<.3&&!code(list[0])){drop();say('그림이 맞지 않아요. 카드를 네모에 맞춰 다시 비춰 주세요');off();return}
  shown=k;odd={};$('guide').classList.add('ok');navigator.vibrate?.(60);say(stream?'찾았어요! 다른 카드를 비추면 바로 바뀌어요':'찾았어요! 다른 카드를 보려면 ‘처음으로’를 눌러 주세요');
  const st={list,score:best,lang:'',auto:'읽는 중'};show($('result'),st);
  langOf(card,k,g).then(l=>{if(shown!==k||g!==gen||st.hand)return;st.auto=l?'자동':'못 읽음';st.lang=l||list[0].lang;
   const want=l==='en'?'en':l?'ja':'';if(want){const c=st.list.find(c=>c.lang===want&&(st.score===null||(score[c.id]??-1)>best-.25));if(c)st.list=[c,...st.list.filter(x=>x!==c)];st.nomatch=!c}
   show($('result'),st)}).catch(e=>{console.error(e);if(shown!==k||g!==gen)return;st.auto='못 읽음';st.lang=list[0].lang;show($('result'),st)})}
 async function langOf(card,k,g){
- for(let i=0;i<3;i++){const l=await readLang(card);if(l||!stream||shown!==k||g!==gen)return l;card=await shot()}return''}
+ for(let i=0;i<3;i++){const l=await readLang(card);if(l||!stream||shown!==k||g!==gen)return l;card=(await shot()).full()}return''}
 async function photo(f){if(!f)return;if(stream)camOff();if(!shop){say('시세를 불러온 뒤 다시 골라 주세요');return}
  const im=$('still');im.src=URL.createObjectURL(f);try{await im.decode()}catch{im.hidden=true;$('start').hidden=false;say('이 사진은 열 수 없어요. 다른 사진을 골라 주세요');return}im.hidden=false;$('start').hidden=true;$('guide').hidden=true;shown='';$('result').textContent='';say('사진을 읽고 있어요');const g=++gen,un={};odd={};again();
  const cut=[()=>grabPhoto(im,1)],t0=Date.now(),sc=Math.min(1,3000/Math.max(im.naturalWidth,im.naturalHeight)),pc=cv(Math.round(im.naturalWidth*sc),Math.round(im.naturalHeight*sc)),qs=[];pc.getContext('2d').drawImage(im,0,0,pc.width,pc.height);
@@ -335,7 +356,7 @@ const PAIR=new Map(), baseName=c=>c.b??=c.name.replace(/\s*[(\[].*$/,'').replace
 const picSig=async u=>{const im=new Image();im.src=u;await im.decode();const c=cv(im.width,im.height);c.getContext('2d').drawImage(im,0,0);const s=half(c);return sig(s,0,0,s.width,s.height)};
 const pair=c=>{if(!PAIR.has(c.id))PAIR.set(c.id,(async()=>{const t=Date.parse(c.date),en=c.lang==='ja',nm=baseName(c);if(!t)return null;const gap=x=>(Date.parse(x.date)-t)/864e5*(en?1:-1);
  const l=shop.cards.filter(x=>{if(x.lang===c.lang||!x.num.includes('/')||baseName(x)!==nm||special(x))return false;const d=gap(x);return d>-420&&d<480}).sort((a,b)=>Math.abs(gap(a)-90)-Math.abs(gap(b)-90)).slice(0,23);if(!l.length)return null;
- const ids=[c.id,...l.map(x=>x.id)],th=Object.assign({},...await Promise.all([ids.slice(0,12),ids.slice(12)].filter(a=>a.length).map(a=>call('getThumbs',a))));if(!th[c.id])return null;
+ const ids=[c.id,...l.map(x=>x.id)],th=await thumbs(ids);if(!th[c.id])return null;
  const me=await picSig(th[c.id]);let best=null,top=.75;for(const x of l){if(!th[x.id])continue;const s=await picSig(th[x.id]).then(b=>me.reduce((p,q,i)=>p+q*b[i],0)/3,()=>0);if(s>top+.01){top=s;best=x}}return best})().catch(e=>{console.error(e);PAIR.delete(c.id);return null}));return PAIR.get(c.id)};
 
 // 정품 진단 질문: [제목, 정품은, 가품은, 무게(2 = 강한 신호)]
@@ -370,14 +391,14 @@ const priceTable=(P,lang,q)=>`<section><h3>나라별 가격</h3><div class="boar
  <h3>한국판 거래 가격 보기</h3><div class="links"><a class="btn" target="_blank" rel="noopener" href="https://kream.co.kr/search?keyword=${q}">크림</a><a class="btn sub" target="_blank" rel="noopener" href="https://m.bunjang.co.kr/search/products?q=${q}">번개장터</a><a class="btn sub" target="_blank" rel="noopener" href="https://search.shopping.naver.com/search/all?query=${q}">네이버쇼핑</a></div></section>`;
 
 function show(el,st){const c=st.list[0],lang=st.lang||c.lang,r=rarity(c),name=koName(c.name),wait=st.auto==='읽는 중'&&!st.hand;
- if(st.for!==c.id){Object.assign(st,{for:c.id,ready:false,pair:null,local:null,q:{},lv:''});
+ if(st.for!==c.id&&!st.temp){Object.assign(st,{for:c.id,ready:false,pair:null,local:null,q:{},lv:''});
   (async()=>{const ok=()=>st.for===c.id&&el.contains(st.root);const own=c.lang==='ja'?local(c):null;
    if(own)own.then(v=>{if(ok()&&!st.ready){st.local=v;show(el,st)}});
    const o=await pair(c),v=await(own||(o?local(o):{kr:{},jp:{}}));if(ok()){Object.assign(st,{pair:o,local:v,ready:true});show(el,st)}})()}
  const P=prices(st,c,lang),b=P.own||P.ref,main_=P.own?P.own.src+(P.own.sold?' · 지금 품절':''):P.wait&&lang!=='zh'?LANG[lang]+' 가격을 찾고 있어요':P.ref?`${LANG[lang]} 가격이 없어 ${P.R.ja.length?'일본판':'미국판'} 값을 보여 줘요`:'가격 자료가 없는 카드예요';
  const p=main(c);let diff='';if(p?.prev&&b?.src.includes('TCGplayer')){const d=(p.m-p.prev)*shop.fx;if(Math.abs(d)>=10)diff=`지난 시세보다 ${won(Math.abs(d))} ${d>0?'올랐어요':'내렸어요'}`}
  const q=encodeURIComponent((name!==c.name?name:c.name).replace(/\s*[(\[].*$/,'')+(r.code&&r.star>=3?' '+r.code:'')+' 한글판'),D=diagnose(st,c,lang);
- el.innerHTML=`<div class="card">${D.top}<div class="top"><button class="zb" data-zoom="${+c.id}" aria-label="카드 크게 보기"><img src="${img(c.id)}" alt=""><small>크게 보기</small></button><div><h2>${esc(name)}</h2><p class="rar"><b>${esc(r.code||r.ko)}</b> <span aria-label="별 ${r.star}개">${'★'.repeat(r.star)}${'☆'.repeat(5-r.star)}</span></p><p class="note">${esc(c.num)}<br>${esc(c.set)}</p></div></div>
+ el.innerHTML=`<div class="card"${st.temp?' inert':''}>${st.temp?'<div class="alert mid" role="status"><b>그림을 확인하고 있어요</b>번호로 먼저 찾은 가격이에요. 확인이 끝나면 바뀔 수 있어요.</div>':''}${D.top}<div class="top"><button class="zb" data-zoom="${+c.id}" aria-label="카드 크게 보기"><img src="${img(c.id)}" alt=""><small>크게 보기</small></button><div><h2>${esc(name)}</h2><p class="rar"><b>${esc(r.code||r.ko)}</b> <span aria-label="별 ${r.star}개">${'★'.repeat(r.star)}${'☆'.repeat(5-r.star)}</span></p><p class="note">${esc(c.num)}<br>${esc(c.set)}</p></div></div>
  <div class="chips" aria-label="판본">${Object.entries(LANG).map(([k,v])=>`<button data-lang="${k}" aria-pressed="${!wait&&k===lang}">${v}</button>`).join('')}</div>
  ${st.auto==='못 읽음'&&!st.hand?'<p class="note">판본 글자를 또렷하게 읽지 못했어요. 맞는 판본을 눌러 주세요.</p>':''}
  <div class="hero${P.own?'':' ref'}"><span>${wait?'판본을 확인하고 있어요':P.own?LANG[lang]+' 가격':'참고 가격'}</span><p class="big">${b?won(b.won):'자료 없음'}</p><span>${main_}</span>${diff?`<span>${diff}</span>`:''}</div>
@@ -419,6 +440,7 @@ $('box').onclick=e=>{const b=e.target.closest('[data-del]');if(b){const m=getMin
 
 document.querySelector('nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;for(const x of document.querySelectorAll('nav button')){x.setAttribute('aria-selected',x===b);$(x.dataset.t).hidden=x!==b}if(b.dataset.t==='find')search();if(b.dataset.t==='mine'){mine();refreshMine()}};
 $('on').onclick=camOn;$('off').onclick=camOff;$('again').onclick=restart;$('near').onclick=()=>setNear(near===1?1.5:near===1.5?2:1);$('lamp').onclick=()=>lamp($('lamp').getAttribute('aria-pressed')!=='true');$('pick').onclick=()=>$('file').click();$('file').onchange=e=>{photo(e.target.files[0]);e.target.value=''};
+setTimeout(warm,500);
 load();navigator.permissions?.query({name:'camera'}).then(p=>p.state==='granted'&&camOn()).catch(()=>{});
 }
 </script>
