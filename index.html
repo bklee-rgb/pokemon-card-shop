@@ -88,7 +88,7 @@ footer{font-size:14px;margin-top:14px}
  <div id="cam"><video id="video" playsinline muted hidden></video><img id="still" alt="고른 사진" hidden><div id="guide" hidden><i></i></div>
  <div id="start"><p>카드를 카메라에 갖다 대면<br>바로 가격을 알려줘요.</p><button class="btn" id="on">카메라 켜기</button></div></div>
  <p id="msg" role="status"></p>
- <div class="row"><button class="btn sub" id="pick">사진에서 고르기</button><button class="btn" id="again" hidden>처음으로</button><button class="btn sub" id="off" hidden>카메라 끄기</button></div>
+ <div class="row"><button class="btn sub" id="pick">사진에서 고르기</button><button class="btn sub" id="lamp" aria-pressed="false" hidden>손전등 켜기</button><button class="btn sub" id="near" hidden>확대 1배</button><button class="btn" id="again" hidden>처음으로</button><button class="btn sub" id="off" hidden>카메라 끄기</button></div>
  <input type="file" id="file" accept="image/*" hidden>
  <div id="result"></div>
 </section>
@@ -156,7 +156,9 @@ const cv=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;r
 // 번호가 있는 자리만 잘라 글자만 남긴다. 번호는 늘 검은 글자(어두운 바탕이면 흰 테두리)라서
 // 색 바탕은 가장 밝은 색값으로 날리고, 가장자리와 이어진 어두운 바탕은 흰색으로 지운다(fill).
 const ZONE={left:[.12,.895,.27,.075,600],wide:[.02,.895,.37,.075,820],right:[.56,.89,.42,.085,900]};
-const STEPS=[['left',.7],['left',0,.8],['wide',.7],['left',.62],['right',0,1],['left',.78],['right',.7]];
+const STEPS=[['left',.7],['left',0,.8],['wide',.7],['left',.78],['right',0,1],['left',.62],['right',.7]];
+// 카메라에서 쓰는 차례. 잘 읽히는 앞의 넷을 자주, 옛 카드용 나머지 셋은 가끔
+const TURN=[0,1,2,3,4,0,1,2,3,5,0,1,2,3,6];
 function strip(card,[zone,fill,th=1]){const [a,b,w,h,W]=ZONE[zone],c=cv(W,Math.round(W*h*card.height/(w*card.width))),H=c.height,x=c.getContext('2d',{willReadFrequently:true});
  x.imageSmoothingQuality='high';x.drawImage(card,a*card.width,b*card.height,w*card.width,h*card.height,0,0,W,H);
  const d=x.getImageData(0,0,W,H),q=d.data,n=W*H,hist=new Uint32Array(256);for(let i=0;i<q.length;i+=4)hist[q[i]=Math.max(q[i],q[i+1],q[i+2])]++;
@@ -202,21 +204,69 @@ let odd={};
 function suspect(k){const no=!byNum.has(k);shown='';$('guide').classList.remove('ok');say('카드를 확인해 주세요');
  $('result').innerHTML=`<div class="card"><div class="alert" role="alert"><b>⚠ ${no?'공식 목록에 없는 번호예요':'번호와 그림이 서로 달라요'}: ${esc(k)}</b>${no?'가품은 없는 번호를 쓰기도 해요. 중국판 전용 상품이거나 번호를 잘못 읽었을 수도 있으니 카드 아래쪽 번호와 비교해 주세요.':'이 번호의 공식 카드와 그림이 많이 달라요. 가품일 수도 있고, 카드가 네모에 덜 맞았거나 번호를 잘못 읽었을 수도 있어요.'}</div>${no?'':`<p class="note">이 번호의 공식 카드예요. 가진 카드와 비교해 보세요.</p><div class="others">${byNum.get(k).slice(0,12).map(o=>`<button data-zoom="${+o.id}"><img src="${img(o.id)}" alt="">${esc(koName(o.name))}<br>${LANG[o.lang]}</button>`).join('')}</div>`}</div>`;$('result').onclick=null;alarm()}
 
+// ── 카드 자동 맞춤 ── 노란 네모 근처에서 카드 테두리 네 줄을 찾아 반듯하게 편다. 못 찾으면 null(네모대로 자른다)
+// el: 그림이나 캔버스, r: 카드가 있을 것으로 보는 자리(원본 픽셀)
+function findCard(el,ew,eh,r){const M=.2,W=280,k=W/(r.w*(1+2*M)),H=Math.round((r.h+2*M*r.w)*k),X0=r.x-M*r.w,Y0=r.y-M*r.w,c=cv(W,H),x=c.getContext('2d',{willReadFrequently:true});
+ x.imageSmoothingQuality='high';x.drawImage(el,-X0*k,-Y0*k,ew*k,eh*k);const d=x.getImageData(0,0,W,H).data;
+ const lx=Math.max(2,2-X0*k),ly=Math.max(2,2-Y0*k),hx=Math.min(W-3,(ew-X0)*k-3),hy=Math.min(H-3,(eh-Y0)*k-3);
+ const diff=(i,j)=>Math.min(48,Math.max(Math.abs(d[i]-d[j]),Math.abs(d[i+1]-d[j+1]),Math.abs(d[i+2]-d[j+2])))/48;
+ const gx=new Float32Array(W*H),gy=new Float32Array(W*H);for(let j=Math.ceil(ly);j<hy;j++)for(let i=Math.ceil(lx);i<hx;i++){const n=j*W+i;gx[n]=diff((n-1)*4,(n+1)*4);gy[n]=diff((n-W)*4,(n+W)*4)}
+ const e=M*r.w*k,cw=r.w*k,ch=r.h*k,T=Math.round(e*.92),N=36;
+ // 한 변: 양 끝을 T 만큼 움직여 보며 경계가 가장 길게 이어지는 줄 다섯 개
+ const side=(vert,pos,out)=>{const L=vert?ch:cw,a=e+L*.1,b=e+L*.9,g=vert?gx:gy,lim=Math.round(L*.8*.16),all=[];
+  for(let p=-T;p<=T;p++)for(let q=Math.max(-T,p-lim);q<=Math.min(T,p+lim);q++){let s=0;for(let n=0;n<N;n++){const t=(n+.5)/N,u=Math.round(a+(b-a)*t),v=Math.round(pos+p+(q-p)*t);if(v>0&&v<(vert?W:H)-1&&u>0&&u<(vert?H:W)-1)s+=vert?g[u*W+v]:g[v*W+u]}
+   s/=N;if(s>.3)all.push({s:s+out*(p+q)/2/cw*2,p:pos+p,q:pos+q})}
+  all.sort((m,n)=>n.s-m.s);const top=[];for(const l of all){if(top.every(o=>Math.abs(o.p+o.q-l.p-l.q)>5))top.push(l);if(top.length>5)break}
+  return top.map(l=>vert?{s:l.s,x1:l.p,y1:a,x2:l.q,y2:b}:{s:l.s,x1:a,y1:l.p,x2:b,y2:l.q})};
+ const Ls=side(1,e,-1),Rs=side(1,e+cw,1),Ts=side(0,e,-1),Bs=side(0,e+ch,1);
+ const cross=(m,n)=>{const a=m.x2-m.x1,b=m.y2-m.y1,p=n.x2-n.x1,q=n.y2-n.y1,z=a*q-b*p,t=((n.x1-m.x1)*q-(n.y1-m.y1)*p)/z;return[m.x1+a*t,m.y1+b*t]},len=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+ const av=l=>Math.atan2(l.x2-l.x1,l.y2-l.y1),ah=l=>-Math.atan2(l.y2-l.y1,l.x2-l.x1);let best=null,top=.8;
+ for(const l of Ls)for(const r of Rs)for(const t of Ts)for(const b of Bs){const q=[cross(t,l),cross(t,r),cross(b,r),cross(b,l)],w1=len(q[0],q[1]),w2=len(q[3],q[2]),h1=len(q[0],q[3]),h2=len(q[1],q[2]);
+  const as=Math.abs(Math.log((w1+w2)/(h1+h2)*88/63));if(as>.09)continue;const turn=Math.abs((av(l)+av(r))/2-(ah(t)+ah(b))/2);
+  const s=l.s+r.s+t.s+b.s-as*8-turn*4-(Math.abs(Math.log(w1/w2))+Math.abs(Math.log(h1/h2)))*2;if(s>top){top=s;best=q}}
+ return best&&best.map(([a,b])=>[a/k+X0,b/k+Y0])}
+// 은색 테두리가 바닥색에 묻히면 안쪽 테두리가 잡힌다. 그때를 위해 테두리 폭(2.6mm)만큼 바깥으로 넓힌다
+const grow=q=>{const [a,b,,d]=q,u=(p,s,t)=>[0,1].map(i=>p[i]+(b[i]-a[i])*s*2.6/63+(d[i]-a[i])*t*2.6/88);return[u(q[0],-1,-1),u(q[1],1,-1),u(q[2],1,1),u(q[3],-1,1)]};
+// 네 꼭짓점(왼위·오른위·오른아래·왼아래)을 1000×1397 로 편다
+function flatten(el,ew,eh,q){const xs=q.map(p=>p[0]),ys=q.map(p=>p[1]),x0=Math.max(0,Math.floor(Math.min(...xs))-1),y0=Math.max(0,Math.floor(Math.min(...ys))-1),w=Math.min(ew,Math.ceil(Math.max(...xs))+2)-x0,h=Math.min(eh,Math.ceil(Math.max(...ys))+2)-y0;
+ const c=cv(w,h),x=c.getContext('2d',{willReadFrequently:true});x.drawImage(el,-x0,-y0,ew,eh);const s=x.getImageData(0,0,w,h).data;
+ const [[ax,ay],[bx,by],[cx,cy],[dx,dy]]=q.map(p=>[p[0]-x0,p[1]-y0]),sx=ax-bx+cx-dx,sy=ay-by+cy-dy,z=(bx-cx)*(dy-cy)-(dx-cx)*(by-cy),g=(sx*(dy-cy)-(dx-cx)*sy)/z,i=((bx-cx)*sy-sx*(by-cy))/z;
+ const A=bx-ax+g*bx,B=dx-ax+i*dx,D=by-ay+g*by,E=dy-ay+i*dy,W=1000,H=1397,o=cv(W,H),y=o.getContext('2d'),im=y.createImageData(W,H),t=im.data;
+ for(let v=0,n=0;v<H;v++)for(let u=0;u<W;u++,n+=4){const U=(u+.5)/W,V=(v+.5)/H,k=1/(g*U+i*V+1),X=Math.min(w-1.001,Math.max(0,(A*U+B*V+ax)*k-.5)),Y=Math.min(h-1.001,Math.max(0,(D*U+E*V+ay)*k-.5)),a=X|0,b=Y|0,f=X-a,e=Y-b,m=(b*w+a)*4,r=m+w*4;
+  for(let j=0;j<3;j++)t[n+j]=(s[m+j]*(1-f)+s[m+4+j]*f)*(1-e)+(s[r+j]*(1-f)+s[r+4+j]*f)*e;t[n+3]=255}
+ y.putImageData(im,0,0);return o}
+// 번호 자리가 얼마나 또렷한지. 흔들린 장면은 이웃 점끼리 차이가 작다
+function sharp(el,ew,eh,r){const c=cv(360,72),x=c.getContext('2d',{willReadFrequently:true});x.drawImage(el,r.x,r.y+r.h*.87,r.w,r.w*.2,0,0,360,72);const d=x.getImageData(0,0,360,72).data;let s=0;for(let j=1;j<71;j++)for(let i=1;i<359;i++){const n=(j*360+i)*4+1,l=4*d[n]-d[n-4]-d[n+4]-d[n-1440]-d[n+1440];s+=l*l}return s}
+
 // ── 비추기 ──
 let stream=null,gen=0,shown='';
 const say=t=>$('msg').textContent=t;
-function box(){const r=$('cam').getBoundingClientRect(),h=Math.min(r.height*.92,r.width*.88*88/63),w=h*63/88;return{w,h,x:(r.width-w)/2,y:(r.height-h)/2,W:r.width,H:r.height}}
+function box(){const r=$('cam').getBoundingClientRect(),h=Math.min(r.height*.88,r.width*.8*88/63),w=h*63/88;return{w,h,x:(r.width-w)/2,y:(r.height-h)/2,W:r.width,H:r.height}}
 function placeGuide(){const b=box();Object.assign($('guide').style,{width:b.w+'px',height:b.h+'px',left:b.x+'px',top:b.y+'px'})}
 new ResizeObserver(placeGuide).observe($('cam'));
-// 화면에 보이는 네모 안쪽만 원본 해상도로 잘라 낸다
-function grab(el,ew,eh,z=1){const b=box(),k=Math.min(ew/b.W,eh/b.H),w=b.w*k*z,h=b.h*k*z,c=cv(1000,1397);c.getContext('2d').drawImage(el,ew/2-w/2,eh/2-h/2,w,h,0,0,1000,1397);return c}
+// 화면에 보이는 네모가 원본 영상의 어디인지. dz = 화면으로 키운 배율
+let dz=1;
+const spot=(ew,eh)=>{const b=box(),k=Math.min(ew/b.W,eh/b.H)/dz,w=b.w*k,h=b.h*k;return{x:ew/2-w/2,y:eh/2-h/2,w,h}};
+function grab(el,ew,eh){const r=spot(ew,eh),c=cv(1000,1397);c.getContext('2d').drawImage(el,r.x,r.y,r.w,r.h,0,0,1000,1397);return c}
+// 짧은 사이 세 장면 중 번호 자리가 가장 또렷한 것을 골라, 테두리를 찾으면 반듯하게 편다. how: 0 찾은 테두리, 1 그보다 테두리 폭만큼 넓게, 2 네모대로 자르기
+let shots=[];
+async function shot(how=0){const v=$('video'),W=v.videoWidth,H=v.videoHeight,r=spot(W,H);let top=-1;
+ for(let i=0;i<3;i++){if(i)await new Promise(f=>setTimeout(f,35));const c=shots[1]??=cv(W,H);if(c.width!==W||c.height!==H){c.width=W;c.height=H}c.getContext('2d',{willReadFrequently:true}).drawImage(v,0,0,W,H);const s=sharp(c,W,H,r);if(s>top){top=s;shots=[c,shots[0]]}}
+ const q=how===2?null:findCard(shots[0],W,H,r);return q?flatten(shots[0],W,H,how?grow(q):q):grab(shots[0],W,H)}
+// 손전등과 확대. 휴대폰이 렌즈 확대를 못 하면 화면을 키워 같은 크기로 보이게 한다
+let near=1,zoom0=1;
+const track=()=>stream?.getVideoTracks()[0], caps=()=>track()?.getCapabilities?.()||{};
+async function setNear(n){near=n;const z=caps().zoom;let hw=1;if(z?.max>zoom0){const to=Math.min(z.max,zoom0*n);try{await track().applyConstraints({advanced:[{zoom:to}]});hw=(track().getSettings().zoom||zoom0)/zoom0}catch(e){console.error(e)}}
+ dz=Math.max(1,n/hw);$('video').style.transform=dz>1?`scale(${dz})`:'';$('near').textContent=`확대 ${n}배`}
+async function lamp(on){try{await track().applyConstraints({advanced:[{torch:on}]})}catch(e){console.error(e);say('이 휴대폰에서는 손전등을 켤 수 없어요');return}$('lamp').setAttribute('aria-pressed',on);$('lamp').textContent=on?'손전등 끄기':'손전등 켜기'}
+async function tools(){zoom0=track().getSettings?.().zoom||1;$('near').hidden=false;$('lamp').hidden=!caps().torch;$('lamp').setAttribute('aria-pressed',false);$('lamp').textContent='손전등 켜기';await setNear(1)}
 // 고른 사진은 화면이 아니라 사진 전체를 기준으로 가운데를 잘라 본다
 function grabPhoto(im,z){const W=im.naturalWidth,H=im.naturalHeight,h=Math.min(H,W*88/63)*z,w=h*63/88,c=cv(1000,1397);c.getContext('2d').drawImage(im,W/2-w/2,H/2-h/2,w,h,0,0,1000,1397);return c}
 async function camOn(){try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'environment',width:{ideal:2560},height:{ideal:1440}}})}
  catch(e){console.error(e);say('카메라를 쓸 수 없어요('+e.name+'). 카메라를 허용해 주거나 ‘사진에서 고르기’를 써 주세요.');return}
  const v=$('video');v.srcObject=stream;await v.play().catch(()=>{});try{await stream.getVideoTracks()[0].applyConstraints({advanced:[{focusMode:'continuous'}]})}catch{}
- v.hidden=false;$('still').hidden=true;$('start').hidden=true;$('guide').hidden=false;$('off').hidden=false;placeGuide();again();loop(++gen)}
-function camOff(){gen++;stream?.getTracks().forEach(t=>t.stop());stream=null;$('video').hidden=$('guide').hidden=$('off').hidden=true;$('start').hidden=false;say('');again()}
+ v.hidden=false;$('still').hidden=true;$('start').hidden=true;$('guide').hidden=false;$('off').hidden=false;placeGuide();again();await tools();loop(++gen)}
+function camOff(){gen++;stream?.getTracks().forEach(t=>t.stop());stream=null;$('video').hidden=$('guide').hidden=$('off').hidden=$('lamp').hidden=$('near').hidden=true;$('start').hidden=false;say('');again()}
 // '처음으로': 사진이나 결과가 남아 있고 카메라가 꺼져 있을 때만 보인다
 const again=()=>$('again').hidden=!!stream||$('still').hidden&&!$('result').textContent;
 function restart(){const im=$('still');URL.revokeObjectURL(im.src);im.removeAttribute('src');im.hidden=true;$('result').textContent='';shown='';odd={};camOff();$('cam').scrollIntoView({block:'nearest'})}
@@ -225,20 +275,21 @@ async function loop(g){odd={};let step=0,seen=[],miss=0,tried=new Set();const v=
  say('노란 네모에 카드를 꽉 차게 맞춰 주세요');langWorker().catch(()=>{});
  while(g===gen){
   if(!shop||!v.videoWidth||document.hidden||$('scan').hidden){await new Promise(r=>setTimeout(r,300));continue}
-  const card=grab(v,v.videoWidth,v.videoHeight),r=await readNum(card,step++);if(g!==gen)return;
+  const card=await shot([0,1,0,2][step%4]),r=await readNum(card,TURN[step++%TURN.length]);if(g!==gen)return;
   seen.push(r.k);if(seen.length>14)seen.shift();
-  if(r.k){miss=0;if(r.k===shown)odd={};const n=seen.filter(k=>k===r.k).length;if(r.k!==shown&&(n>=2||byNum.has(r.k)&&!tried.has(r.k))){tried.add(r.k);await identify(r.k,r.text,card,g,n<2);if(shown===r.k){seen=[];tried.clear();tried.add(r.k)}}}
+  if(r.k){miss=0;if(r.k===shown)odd={};const n=seen.filter(k=>k===r.k).length;if(r.k!==shown&&(n>=2||byNum.has(r.k)&&!tried.has(r.k))){tried.add(r.k);await identify(r.k,r.text,card,g,n<2,n<2?[]:[()=>shot(0),()=>shot(1)]);if(shown===r.k){seen=[];tried.clear();tried.add(r.k)}}}
   else if(++miss===10&&!shown)say('아래쪽 번호가 또렷하게 보이게, 빛 반사를 피해 주세요');
   else if(miss===13)odd={};
   if(miss>12&&shown){shown='';$('guide').classList.remove('ok');say('다음 카드를 비춰 주세요')}
   await new Promise(r=>setTimeout(r,60))}}
+// more: 그림이 덜 맞을 때 다시 비교해 볼 다른 자르기(기울어진 정품에 경고가 뜨지 않게).
 // once: 번호를 한 번만 읽었을 때. 그림이 확실히 맞을 때만 받아들인다
-async function identify(k,text,card,g,once){
+async function identify(k,text,card,g,once,more=[]){
  const all=byNum.get(k),off=()=>{odd[k]=(odd[k]||0)+1;if(stream&&odd[k]===3)suspect(k)};if(!all){if(odd[k]>=3)return;say(`${k} 번호를 읽었는데 목록에 없는 번호예요. 다시 비춰 주세요.`);if(!shown)$('result').innerHTML=`<div class="box warn"><b>목록에 없는 번호: ${esc(k)}</b>잘못 읽었거나, 중국판 전용 상품이거나, 공식 카드가 아닐 수 있어요. 계속 비춰서 같은 번호가 나오면 아래 카드 번호와 비교해 주세요.</div>`;off();return}
  if(!once)say(`${k} 카드를 찾았어요. 그림을 맞춰 보고 있어요`);
  const words=text.toLowerCase().split(/[^a-z0-9]+/),code=c=>c.ab.length>1&&words.includes(c.ab.toLowerCase())?1:0;
  let list=[...all].sort((a,b)=>code(b)-code(a)||b.date.localeCompare(a.date)),score={};
- try{score=await rank(card,list)}catch(e){console.error(e)}
+ try{score=await rank(card,list);for(const m of more){if(g!==gen)return;const v=Object.values(score);if(!v.length||Math.max(...v)>=.6)break;const s=await rank(await m(),list);for(const id in s)score[id]=Math.max(score[id]??-1,s[id])}}catch(e){console.error(e)}
  if(g!==gen)return;const pts=c=>(score[c.id]??-1)+code(c)*.15-(/Shadowless|Miscellaneous|Jumbo|Deck Exclusive/i.test(c.set)||/[(\[]/.test(c.name)?.12:0);list.sort((a,b)=>pts(b)-pts(a));
  const best=score[list[0].id]??null;console.log('그림',k,list.slice(0,4).map(c=>[c.name,c.set,score[c.id]]));
  if(once&&!(best>=.6))return;
@@ -248,11 +299,16 @@ async function identify(k,text,card,g,once){
  langOf(card,k,g).then(l=>{if(shown!==k||g!==gen||st.hand)return;st.auto=l?'자동':'못 읽음';st.lang=l||list[0].lang;
   const want=l==='en'?'en':l?'ja':'';if(want){const c=st.list.find(c=>c.lang===want&&(st.score===null||(score[c.id]??-1)>best-.25));if(c)st.list=[c,...st.list.filter(x=>x!==c)];st.nomatch=!c}
   show($('result'),st)}).catch(e=>{console.error(e);if(shown!==k||g!==gen)return;st.auto='못 읽음';st.lang=list[0].lang;show($('result'),st)})}
-async function langOf(card,k,g){const v=$('video');
- for(let i=0;i<3;i++){const l=await readLang(card);if(l||!stream||shown!==k||g!==gen)return l;card=grab(v,v.videoWidth,v.videoHeight)}return''}
+async function langOf(card,k,g){
+ for(let i=0;i<3;i++){const l=await readLang(card);if(l||!stream||shown!==k||g!==gen)return l;card=await shot()}return''}
 async function photo(f){if(!f)return;if(stream)camOff();if(!shop){say('시세를 불러온 뒤 다시 골라 주세요');return}
  const im=$('still');im.src=URL.createObjectURL(f);try{await im.decode()}catch{im.hidden=true;$('start').hidden=false;say('이 사진은 열 수 없어요. 다른 사진을 골라 주세요');return}im.hidden=false;$('start').hidden=true;$('guide').hidden=true;shown='';$('result').textContent='';say('사진을 읽고 있어요');const g=++gen,un={};odd={};again();
- for(const z of[1,1.05,.93,.86,.78,.7])for(let s=0;s<STEPS.length;s++){const card=grabPhoto(im,z),r=await readNum(card,s);if(g!==gen)return;if(r.k&&!byNum.has(r.k))un[r.k]=(un[r.k]||0)+1;if(r.k&&byNum.has(r.k)){await identify(r.k,r.text,card,g);if(g!==gen||shown)return;if(odd[r.k]>=3){suspect(r.k);return}}}
+ const cut=[()=>grabPhoto(im,1)],t0=Date.now(),sc=Math.min(1,3000/Math.max(im.naturalWidth,im.naturalHeight)),pc=cv(Math.round(im.naturalWidth*sc),Math.round(im.naturalHeight*sc)),qs=[];pc.getContext('2d').drawImage(im,0,0,pc.width,pc.height);
+ for(const z of[.94,.8,.66,.52]){const h=Math.min(pc.height,pc.width*88/63)*z,w=h*63/88,q=findCard(pc,pc.width,pc.height,{x:(pc.width-w)/2,y:(pc.height-h)/2,w,h});if(q&&qs.length<2&&qs.every(p=>p.some((a,i)=>Math.hypot(a[0]-q[i][0],a[1]-q[i][1])>w*.03))){qs.push(q);cut.push(()=>flatten(pc,pc.width,pc.height,q))}}
+ for(const q of qs.slice())cut.push(()=>flatten(pc,pc.width,pc.height,grow(q)));
+ for(const z of[.86,1.05,.93,.78,.7])cut.push(()=>grabPhoto(im,z));
+ // 잘 읽히는 방법 넷을 모든 자르기에 먼저 써 보고, 나머지 셋은 그다음에. 25초를 넘기면 그만둔다
+ for(const [from,to] of[[0,4],[4,7]])for(const get of cut){if(Date.now()-t0>25e3)break;const card=get();for(let s=from;s<to;s++){const r=await readNum(card,s);if(g!==gen)return;if(r.k&&!byNum.has(r.k)&&(un[r.k]=(un[r.k]||0)+1)>=5){suspect(r.k);return}if(r.k&&byNum.has(r.k)){await identify(r.k,r.text,card,g,false,qs.flatMap(q=>[()=>flatten(pc,pc.width,pc.height,q),()=>flatten(pc,pc.width,pc.height,grow(q))]));if(g!==gen||shown)return;if(odd[r.k]>=3){suspect(r.k);return}}}}
  const k=Object.keys({...odd,...un}).sort((a,b)=>(odd[b]||un[b])-(odd[a]||un[a]))[0];if(k&&(odd[k]||un[k])>=3){suspect(k);return}
  say('번호를 읽지 못했어요. 카드를 바로 놓고 꽉 차게 찍은 사진을 골라 주세요')}
 
@@ -362,7 +418,7 @@ async function refreshMine(){if(!shop)return;const now={};for(const x of getMine
 $('box').onclick=e=>{const b=e.target.closest('[data-del]');if(b){const m=getMine();m.splice(+b.dataset.del,1);setMine(m)}};
 
 document.querySelector('nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;for(const x of document.querySelectorAll('nav button')){x.setAttribute('aria-selected',x===b);$(x.dataset.t).hidden=x!==b}if(b.dataset.t==='find')search();if(b.dataset.t==='mine'){mine();refreshMine()}};
-$('on').onclick=camOn;$('off').onclick=camOff;$('again').onclick=restart;$('pick').onclick=()=>$('file').click();$('file').onchange=e=>{photo(e.target.files[0]);e.target.value=''};
+$('on').onclick=camOn;$('off').onclick=camOff;$('again').onclick=restart;$('near').onclick=()=>setNear(near===1?1.5:near===1.5?2:1);$('lamp').onclick=()=>lamp($('lamp').getAttribute('aria-pressed')!=='true');$('pick').onclick=()=>$('file').click();$('file').onchange=e=>{photo(e.target.files[0]);e.target.value=''};
 load();navigator.permissions?.query({name:'camera'}).then(p=>p.state==='granted'&&camOn()).catch(()=>{});
 }
 </script>
