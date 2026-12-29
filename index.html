@@ -176,7 +176,7 @@ async function load(){loadAt=Date.now();const old=await idb('readonly',s=>s.get(
  try{const r=await call('getShop',shop?loadV:'');
   if(r.wait)$('day').textContent='가게를 준비하고 있어요. 10분쯤 뒤에 다시 열어 주세요.';
   else if(!r.same){use(await unpack(r.gz));loadV=r.ver;idb('readwrite',s=>s.put(r,'shop'))}
- }catch(e){console.error(e);if(!shop)$('day').textContent='시세를 불러오지 못했어요. 인터넷을 확인하면 다시 받을게요.'}}
+ }catch(e){console.error(e);if(!shop){$('day').textContent='시세를 불러오지 못했어요. 인터넷을 확인하면 다시 받을게요.';setTimeout(()=>{if(!shop&&Date.now()-loadAt>=9e3)load()},10e3)}}}
 // 앱을 켜 둔 채 다시 열었을 때: 시세가 없으면 바로, 있으면 한 시간에 한 번 새 시세를 확인한다
 const reload=()=>{if(!document.hidden&&Date.now()-loadAt>(shop?36e5:5e3))load()};document.addEventListener('visibilitychange',reload);addEventListener('online',reload);
 
@@ -227,7 +227,8 @@ async function rank(card,list){const ids=list.slice(0,24).map(c=>c.id),th=await 
 // ── 그림으로 찾기 ── 번호를 못 읽을 때만 쓴다. 카드마다 64바이트 '그림 지문'을 모은 cards.bin(약 4MB)을 한 번 받아 기억한다.
 // 만드는 법과 형식은 tools/make_prints.py. 지문 = 16×22 색 배치에서 빛의 기울기를 빼고 줄인 것
 const PRINT='https://bklee-rgb.github.io/pokemon-card-shop/cards.bin?v=825613b2';
-let printP;const prints=()=>printP??=(async()=>{let r=await idb('readonly',s=>s.get('print'));if(r?.url!==PRINT){const a=await fetch(PRINT);if(!a.ok)throw Error('그림 지문 '+a.status);r={url:PRINT,buf:await a.arrayBuffer()};idb('readwrite',s=>s.put(r,'print'))}
+const goodPrint=b=>{if(!b||b.byteLength<12)return false;const [n,k,d]=new Uint32Array(b,0,3);return k===64&&d===1056&&b.byteLength===12+4*d*(k+1)+n*(4+k)}; // 와이파이 로그인 화면 같은 엉뚱한 내용을 기억하지 않게 한다
+let printP;const prints=()=>printP??=(async()=>{let r=await idb('readonly',s=>s.get('print'));if(r?.url!==PRINT||!goodPrint(r.buf)){const a=await fetch(PRINT);if(!a.ok)throw Error('그림 지문 '+a.status);r={url:PRINT,buf:await a.arrayBuffer()};if(!goodPrint(r.buf))throw Error('그림 지문 파일이 아님');idb('readwrite',s=>s.put(r,'print'))}
  const [n,k,d]=new Uint32Array(r.buf,0,3);let o=12;const take=(T,m)=>{const a=new T(r.buf,o,m);o+=m*T.BYTES_PER_ELEMENT;return a},mu=take(Float32Array,d),P=take(Float32Array,d*k),ids=take(Uint32Array,n),V=take(Int8Array,n*k),len=new Float32Array(n);
  for(let i=0;i<n;i++){let t=0;for(let j=i*k;j<i*k+k;j++)t+=V[j]*V[j];len[i]=1/Math.sqrt(t||1)}return{n,k,d,mu,P,ids,V,len}})().catch(e=>{printP=null;throw e});
 // 카드 그림(캔버스)을 16×22 로 고르게 줄여 지문을 만든다. 조금 다르게 자른 열 가지를 함께 본다
@@ -321,8 +322,9 @@ async function lamp(on){try{await track().applyConstraints({advanced:[{torch:on}
 async function tools(){zoom0=track().getSettings?.().zoom||1;$('near').hidden=false;$('lamp').hidden=!caps().torch;$('lamp').setAttribute('aria-pressed',false);$('lamp').textContent='손전등 켜기';await setNear(1)}
 // 고른 사진은 화면이 아니라 사진 전체를 기준으로 가운데를 잘라 본다
 function grabPhoto(im,z){const W=im.naturalWidth,H=im.naturalHeight,h=Math.min(H,W*88/63)*z,w=h*63/88,c=cv(1000,1397);c.getContext('2d').drawImage(im,W/2-w/2,H/2-h/2,w,h,0,0,1000,1397);return c}
-async function camOn(){try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'environment',width:{ideal:2560},height:{ideal:1440}}})}
- catch(e){console.error(e);say('카메라를 쓸 수 없어요('+e.name+'). 카메라를 허용해 주거나 ‘사진에서 고르기’를 써 주세요.');return}
+let opening=false;
+async function camOn(){if(stream||opening)return;opening=true;const g0=gen;try{const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'environment',width:{ideal:2560},height:{ideal:1440}}});if(g0!==gen){s.getTracks().forEach(t=>t.stop());opening=false;return}stream=s;opening=false}
+ catch(e){opening=false;console.error(e);say('카메라를 쓸 수 없어요('+e.name+'). 카메라를 허용해 주거나 ‘사진에서 고르기’를 써 주세요.');return}
  stream.getVideoTracks()[0].onended=()=>{if(stream){camOff();say('카메라가 꺼졌어요. 다시 켜 주세요')}};
  const v=$('video');v.srcObject=stream;await v.play().catch(()=>{});try{await stream.getVideoTracks()[0].applyConstraints({advanced:[{focusMode:'continuous'}]})}catch{}
  v.hidden=false;$('still').hidden=true;$('start').hidden=true;$('guide').hidden=false;$('off').hidden=false;placeGuide();again();await tools();loop(++gen)}
@@ -330,11 +332,11 @@ function camOff(){gen++;stream?.getTracks().forEach(t=>t.stop());stream=null;$('
 // '처음으로': 사진이나 결과가 남아 있고 카메라가 꺼져 있을 때만 보인다
 const again=()=>$('again').hidden=!!stream||$('still').hidden&&!$('result').textContent;
 function restart(){const im=$('still');URL.revokeObjectURL(im.src);im.removeAttribute('src');im.hidden=true;$('result').textContent='';shown='';odd={};camOff();$('cam').scrollIntoView({block:'nearest'})}
-async function loop(g){odd={};let quiet=0,vote=[],step=0,seen=[],miss=0,tried=new Set(),early=null;const v=$('video');
+async function loop(g){odd={};let bugs=0,quiet=0,vote=[],step=0,seen=[],miss=0,tried=new Set(),early=null;const v=$('video');
  const hit=async(k,text,card,once,more,pre)=>{await identify(k,text,card,g,once,more,pre);if(shown===k){seen=[];early=null;tried.clear();tried.add(k)}};say('글자 읽는 도구를 준비하고 있어요');
  try{await numWorker()}catch{say('글자 읽는 도구를 받지 못했어요. 인터넷을 확인해 주세요.');return}
  say('노란 네모에 카드를 꽉 차게 맞춰 주세요');langWorker().catch(()=>{});prints().catch(e=>console.error(e));
- while(g===gen){
+ while(g===gen){try{
   if(!shop||!v.videoWidth||document.hidden||$('scan').hidden){await new Promise(r=>setTimeout(r,300));continue}
   // 번호를 한 번 읽은 카드의 비교 그림이 도착했으면 그림이 확실히 맞는지 본다
   if(early){const e=early;early=null;if(e.k!==shown&&!seen.slice(-3).some(k=>k&&k!==e.k))await hit(e.k,e.text,e.card,true,[]);if(g!==gen)return}
@@ -349,9 +351,11 @@ async function loop(g){odd={};let quiet=0,vote=[],step=0,seen=[],miss=0,tried=ne
   if(quiet>=4&&quiet%2===0&&printP){const card=s.full();let a=null;try{a=await byArt(card)}catch(e){console.error(e)}if(g!==gen)return;
    if(a)console.log('그림 찾기',a.name,a.s.toFixed(2),a.gap.toFixed(2));vote.push(a?.sure?a.name:'');if(vote.length>3)vote.shift();
    if(a?.sure&&shown==='그림:'+a.name)miss=0;
-   else if(a?.sure&&vote.filter(x=>x===a.name).length>=2){await hit('그림:'+a.name,r.text,card,true,[],a.list);if(g!==gen)return;miss=0;vote=[]}}
+   else if(a?.sure&&vote.filter(x=>x===a.name).length>=2){await hit('그림:'+a.name,r.text,card,true,[],a.list);if(g!==gen)return;miss=0;vote=[]}
+   else if(a?.sure)quiet=0} // 카드가 막 보였다. 빈 화면에서 쌓인 횟수는 버리고 번호를 네 번 더 읽어 본다
   if(miss>12&&shown){shown='';$('guide').classList.remove('ok');say('다음 카드를 비춰 주세요')}
-  await new Promise(r=>setTimeout(r,60))}}
+  bugs=0;await new Promise(r=>setTimeout(r,60))
+  }catch(e){console.error(e);if(g!==gen)return;if(++bugs>=3){numW?.then(w=>w.terminate()).catch(()=>{});numW=null;say('글자 읽는 도구를 다시 준비하고 있어요')}await new Promise(r=>setTimeout(r,Math.min(5e3,500*bugs)))}}}
 const coder=text=>{const w=text.toLowerCase().split(/[^a-z0-9]+/);return c=>c.ab.length>1&&w.includes(c.ab.toLowerCase())?1:0};
 const ranked=(k,text)=>{const code=coder(text);return[...byNum.get(k)].sort((a,b)=>code(b)-code(a)||b.date.localeCompare(a.date))};
 // 번호를 확실히 읽었으면 그림을 비교하는 동안 가격부터 보여 준다(temp). 그림이 안 맞으면 지운다.
@@ -376,7 +380,8 @@ async function identify(k,text,card,g,once,more=[],pre=null){
   show($('result'),st)}).catch(e=>{console.error(e);if(shown!==k||g!==gen)return;st.auto='못 읽음';st.lang=list[0].lang;show($('result'),st)})}
 async function langOf(card,k,g){
  for(let i=0;i<3;i++){const l=await readLang(card);if(l||!stream||shown!==k||g!==gen)return l;card=(await shot()).full()}return''}
-async function photo(f){if(!f)return;if(stream)camOff();if(!shop){say('시세를 불러온 뒤 다시 골라 주세요');return}
+const photo=f=>readPhoto(f).catch(e=>{console.error(e);say('사진을 살펴보다가 멈췄어요. 다시 골라 주세요')});
+async function readPhoto(f){if(!f)return;if(stream)camOff();if(!shop){say('시세를 불러온 뒤 다시 골라 주세요');return}
  const im=$('still');im.src=URL.createObjectURL(f);try{await im.decode()}catch{im.hidden=true;$('start').hidden=false;say('이 사진은 열 수 없어요. 다른 사진을 골라 주세요');return}im.hidden=false;$('start').hidden=true;$('guide').hidden=true;shown='';$('result').textContent='';say('사진을 읽고 있어요');const g=++gen,un={};odd={};again();
  const cut=[()=>grabPhoto(im,1)],t0=Date.now(),sc=Math.min(1,3000/Math.max(im.naturalWidth,im.naturalHeight)),pc=cv(Math.round(im.naturalWidth*sc),Math.round(im.naturalHeight*sc)),qs=[];pc.getContext('2d').drawImage(im,0,0,pc.width,pc.height);
  for(const z of[.94,.8,.66,.52]){const h=Math.min(pc.height,pc.width*88/63)*z,w=h*63/88,q=findCard(pc,pc.width,pc.height,{x:(pc.width-w)/2,y:(pc.height-h)/2,w,h});if(q&&qs.length<2&&qs.every(p=>p.some((a,i)=>Math.hypot(a[0]-q[i][0],a[1]-q[i][1])>w*.03))){qs.push(q);cut.push(()=>flatten(pc,pc.width,pc.height,q))}}
@@ -386,6 +391,7 @@ async function photo(f){if(!f)return;if(stream)camOff();if(!shop){say('시세를
  // 그림으로 넘어가는 때는 초만으로 정하지 않는다. 느린 휴대폰은 4초에 몇 번 못 읽어, 번호가 또렷해도 다른 판본이 나왔다(20번은 읽고, 길어도 12초)
  const art=async()=>{let top=null,card=null;try{for(const get of cut.slice(0,5)){const c=get(),a=await byArt(c);if(g!==gen)return;if(a?.sure&&(!top||a.s>top.s)){top=a;card=c}}}catch(e){console.error(e)}
   if(top){console.log('그림 찾기',top.name,top.s.toFixed(2),top.gap.toFixed(2));say('번호가 안 보여 그림으로 찾고 있어요');await identify('그림:'+top.name,'',card,g,true,[],top.list)}};
+ try{await numWorker()}catch(e){console.error(e);await art();if(g===gen&&!shown)say('글자 읽는 도구를 받지 못했어요. 인터넷을 확인하고 다시 골라 주세요');return}if(g!==gen)return;
  let reads=0;for(const [from,to] of[[0,4],[4,7]]){if(from){await art();if(g!==gen||shown)return}for(const get of cut){const dt=Date.now()-t0;if(dt>(from?25e3:12e3)||!from&&dt>4e3&&reads>=20)break;const card=get();for(let s=from;s<to;s++){const r=await readNum(card,s);reads++;if(g!==gen)return;if(r.k&&!byNum.has(r.k)&&(un[r.k]=(un[r.k]||0)+1)>=5){if(!from)break;suspect(r.k);return}if(r.k&&byNum.has(r.k)){await identify(r.k,r.text,card,g,false,qs.flatMap(q=>[()=>flatten(pc,pc.width,pc.height,q),()=>flatten(pc,pc.width,pc.height,grow(q))]));if(g!==gen||shown)return;if(odd[r.k]>=3){if(!from)break;suspect(r.k);return}}}}}
  const k=Object.keys({...odd,...un}).sort((a,b)=>(odd[b]||un[b])-(odd[a]||un[a]))[0];if(k&&(odd[k]||un[k])>=3){suspect(k);return}
  say('번호를 읽지 못했어요. 카드를 바로 놓고 꽉 차게 찍은 사진을 골라 주세요')}
