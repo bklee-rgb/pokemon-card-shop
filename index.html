@@ -66,6 +66,13 @@ dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;margin:12p
 .list button.go{border:0;background:none;text-align:left;padding:0;line-height:1.35;min-height:44px}
 .list .p{font-weight:700;text-align:right}.list .p button{display:block;margin-left:auto;border:0;background:none;color:#4a5d6c;font-size:14px;min-height:36px;text-decoration:underline}
 input[type=search]{width:100%;min-height:48px;border:2px solid var(--deep);border-radius:12px;padding:0 14px;font-size:16px;background:#fff}
+dialog{border:0;color:var(--ink);padding:0}dialog::backdrop{background:rgba(9,24,38,.85)}
+.x{border:0;border-radius:50%;width:52px;height:52px;background:#fff;color:var(--ink);font-size:26px;line-height:1;font-weight:700}
+#zoom{background:none;color:#fff;width:min(94vw,480px);max-width:none;max-height:none;text-align:center;overflow:visible}#zoom .x{display:block;margin:0 0 10px auto}#zoom img{display:block;margin:0 auto;max-width:100%;height:min(74vh,126vw);object-fit:contain;border-radius:14px;cursor:zoom-out}#zoom p{margin:10px 0 0;font-weight:700}
+#alarm{width:min(92vw,440px);border-radius:18px;border:6px solid #c62f12;padding:18px;animation:shake .5s}#alarm h2{color:#c62f12;font-size:30px}#alarm .btn{width:100%;background:#c62f12}#alarm ul{padding-left:20px;margin:8px 0}
+.alert{border-radius:14px;padding:12px 16px;margin-bottom:14px;background:#ffe9b8;border:3px solid #d98a00}.alert b{display:block;font-size:20px;line-height:1.35}.alert.bad{background:#c62f12;border-color:#c62f12;color:#fff}
+.zb{border:0;background:none;padding:0;display:block;width:100%;cursor:zoom-in}.zb small{display:block;text-align:center;font-size:13px;text-decoration:underline}
+@keyframes shake{20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}@media(prefers-reduced-motion:reduce){#alarm{animation:none}}
 footer{font-size:14px;margin-top:14px}
 </style>
 </head>
@@ -81,7 +88,7 @@ footer{font-size:14px;margin-top:14px}
  <div id="cam"><video id="video" playsinline muted hidden></video><img id="still" alt="고른 사진" hidden><div id="guide" hidden><i></i></div>
  <div id="start"><p>카드를 카메라에 갖다 대면<br>바로 가격을 알려줘요.</p><button class="btn" id="on">카메라 켜기</button></div></div>
  <p id="msg" role="status"></p>
- <div class="row"><button class="btn sub" id="pick">사진에서 고르기</button><button class="btn sub" id="off" hidden>카메라 끄기</button></div>
+ <div class="row"><button class="btn sub" id="pick">사진에서 고르기</button><button class="btn" id="again" hidden>처음으로</button><button class="btn sub" id="off" hidden>카메라 끄기</button></div>
  <input type="file" id="file" accept="image/*" hidden>
  <div id="result"></div>
 </section>
@@ -94,6 +101,8 @@ footer{font-size:14px;margin-top:14px}
 </main>
 <footer id="foot"></footer>
 </div>
+<dialog id="zoom" aria-label="카드 크게 보기"><button class="x" aria-label="닫기">✕</button><img alt=""><p></p></dialog>
+<dialog id="alarm" role="alertdialog" aria-labelledby="alarmT"><h2 id="alarmT">⚠ 가품이 의심돼요</h2><div></div><button class="btn">확인했어요</button></dialog>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script>
 {
@@ -178,6 +187,21 @@ async function rank(card,list){const ids=list.slice(0,24).map(c=>c.id),th=Object
  const out={};await Promise.all(ids.map(async id=>{if(!th[id])return;const im=new Image();im.src=th[id];try{await im.decode()}catch{return}
   const c=cv(im.width,im.height);c.getContext('2d').drawImage(im,0,0);const s=half(c),b=sig(s,0,0,s.width,s.height);out[id]=Math.max(...mine.map(a=>a.reduce((p,q,i)=>p+q*b[i],0)/3))}));return out}
 
+// ── 크게 보기 ── data-zoom 이 붙은 그림을 누르면 크게, ✕·그림·바깥을 누르면 작게
+document.addEventListener('click',e=>{const b=e.target.closest('[data-zoom]');if(!b)return;const c=byId.get(+b.dataset.zoom),im=$('zoom').querySelector('img');
+ im.onerror=()=>{im.onerror=null;im.src=img(c.id)};im.src=img(c.id).replace('_200w','_in_1000x1000');im.alt=koName(c.name);$('zoom').querySelector('p').textContent=koName(c.name)+' · '+c.num;$('zoom').showModal()});
+$('zoom').onclick=()=>$('zoom').close();$('zoom').addEventListener('close',()=>$('zoom').querySelector('img').removeAttribute('src'));
+
+// ── 경고 알람 ── 소리는 화면을 한 번이라도 누른 뒤에만 난다(브라우저 규칙)
+let ac;document.addEventListener('click',()=>{try{ac??=new(window.AudioContext||window.webkitAudioContext)();ac.resume()}catch{}},true);
+function alarm(strong){navigator.vibrate?.(strong?[300,120,300,120,500]:[200,100,200]);if(ac?.state!=='running')return;
+ for(let i=0;i<(strong?6:2);i++){const o=ac.createOscillator(),v=ac.createGain(),t=ac.currentTime+i*.22;o.type='square';o.frequency.value=strong&&i%2?660:880;v.gain.setValueAtTime(.18,t);v.gain.exponentialRampToValueAtTime(.001,t+.2);o.connect(v).connect(ac.destination);o.start(t);o.stop(t+.2)}}
+$('alarm').querySelector('button').onclick=()=>$('alarm').close();
+// 번호나 그림이 공식 자료와 맞지 않는 일이 되풀이될 때. 잘못 읽었을 수도 있어 '의심'이라고 단정하지 않는다
+let odd={};
+function suspect(k){const no=!byNum.has(k);shown='';$('guide').classList.remove('ok');say('카드를 확인해 주세요');
+ $('result').innerHTML=`<div class="card"><div class="alert" role="alert"><b>⚠ ${no?'공식 목록에 없는 번호예요':'번호와 그림이 서로 달라요'}: ${esc(k)}</b>${no?'가품은 없는 번호를 쓰기도 해요. 중국판 전용 상품이거나 번호를 잘못 읽었을 수도 있으니 카드 아래쪽 번호와 비교해 주세요.':'이 번호의 공식 카드와 그림이 많이 달라요. 가품일 수도 있고, 카드가 네모에 덜 맞았거나 번호를 잘못 읽었을 수도 있어요.'}</div>${no?'':`<p class="note">이 번호의 공식 카드예요. 가진 카드와 비교해 보세요.</p><div class="others">${byNum.get(k).slice(0,12).map(o=>`<button data-zoom="${+o.id}"><img src="${img(o.id)}" alt="">${esc(koName(o.name))}<br>${LANG[o.lang]}</button>`).join('')}</div>`}</div>`;$('result').onclick=null;alarm()}
+
 // ── 비추기 ──
 let stream=null,gen=0,shown='';
 const say=t=>$('msg').textContent=t;
@@ -191,22 +215,26 @@ function grabPhoto(im,z){const W=im.naturalWidth,H=im.naturalHeight,h=Math.min(H
 async function camOn(){try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'environment',width:{ideal:2560},height:{ideal:1440}}})}
  catch(e){console.error(e);say('카메라를 쓸 수 없어요('+e.name+'). 카메라를 허용해 주거나 ‘사진에서 고르기’를 써 주세요.');return}
  const v=$('video');v.srcObject=stream;await v.play().catch(()=>{});try{await stream.getVideoTracks()[0].applyConstraints({advanced:[{focusMode:'continuous'}]})}catch{}
- v.hidden=false;$('still').hidden=true;$('start').hidden=true;$('guide').hidden=false;$('off').hidden=false;placeGuide();loop(++gen)}
-function camOff(){gen++;stream?.getTracks().forEach(t=>t.stop());stream=null;$('video').hidden=$('guide').hidden=$('off').hidden=true;$('start').hidden=false;say('')}
-async function loop(g){let step=0,seen=[],miss=0,tried=new Set();const v=$('video');say('글자 읽는 도구를 준비하고 있어요');
+ v.hidden=false;$('still').hidden=true;$('start').hidden=true;$('guide').hidden=false;$('off').hidden=false;placeGuide();again();loop(++gen)}
+function camOff(){gen++;stream?.getTracks().forEach(t=>t.stop());stream=null;$('video').hidden=$('guide').hidden=$('off').hidden=true;$('start').hidden=false;say('');again()}
+// '처음으로': 사진이나 결과가 남아 있고 카메라가 꺼져 있을 때만 보인다
+const again=()=>$('again').hidden=!!stream||$('still').hidden&&!$('result').textContent;
+function restart(){const im=$('still');URL.revokeObjectURL(im.src);im.removeAttribute('src');im.hidden=true;$('result').textContent='';shown='';odd={};camOff();$('cam').scrollIntoView({block:'nearest'})}
+async function loop(g){odd={};let step=0,seen=[],miss=0,tried=new Set();const v=$('video');say('글자 읽는 도구를 준비하고 있어요');
  try{await numWorker()}catch{say('글자 읽는 도구를 받지 못했어요. 인터넷을 확인해 주세요.');return}
  say('노란 네모에 카드를 꽉 차게 맞춰 주세요');langWorker().catch(()=>{});
  while(g===gen){
   if(!shop||!v.videoWidth||document.hidden||$('scan').hidden){await new Promise(r=>setTimeout(r,300));continue}
   const card=grab(v,v.videoWidth,v.videoHeight),r=await readNum(card,step++);if(g!==gen)return;
   seen.push(r.k);if(seen.length>14)seen.shift();
-  if(r.k){miss=0;const n=seen.filter(k=>k===r.k).length;if(r.k!==shown&&(n>=2||byNum.has(r.k)&&!tried.has(r.k))){tried.add(r.k);await identify(r.k,r.text,card,g,n<2);if(shown===r.k){seen=[];tried.clear();tried.add(r.k)}}}
+  if(r.k){miss=0;if(r.k===shown)odd={};const n=seen.filter(k=>k===r.k).length;if(r.k!==shown&&(n>=2||byNum.has(r.k)&&!tried.has(r.k))){tried.add(r.k);await identify(r.k,r.text,card,g,n<2);if(shown===r.k){seen=[];tried.clear();tried.add(r.k)}}}
   else if(++miss===10&&!shown)say('아래쪽 번호가 또렷하게 보이게, 빛 반사를 피해 주세요');
-  else if(miss>12&&shown){shown='';$('guide').classList.remove('ok');say('다음 카드를 비춰 주세요')}
+  else if(miss===13)odd={};
+  if(miss>12&&shown){shown='';$('guide').classList.remove('ok');say('다음 카드를 비춰 주세요')}
   await new Promise(r=>setTimeout(r,60))}}
 // once: 번호를 한 번만 읽었을 때. 그림이 확실히 맞을 때만 받아들인다
 async function identify(k,text,card,g,once){
- const all=byNum.get(k);if(!all){say(`${k} 번호를 읽었는데 목록에 없는 번호예요. 다시 비춰 주세요.`);if(!shown)$('result').innerHTML=`<div class="box warn"><b>목록에 없는 번호: ${esc(k)}</b>잘못 읽었거나, 중국판 전용 상품이거나, 공식 카드가 아닐 수 있어요. 계속 비춰서 같은 번호가 나오면 아래 카드 번호와 비교해 주세요.</div>`;return}
+ const all=byNum.get(k),off=()=>{odd[k]=(odd[k]||0)+1;if(stream&&odd[k]===3)suspect(k)};if(!all){if(odd[k]>=3)return;say(`${k} 번호를 읽었는데 목록에 없는 번호예요. 다시 비춰 주세요.`);if(!shown)$('result').innerHTML=`<div class="box warn"><b>목록에 없는 번호: ${esc(k)}</b>잘못 읽었거나, 중국판 전용 상품이거나, 공식 카드가 아닐 수 있어요. 계속 비춰서 같은 번호가 나오면 아래 카드 번호와 비교해 주세요.</div>`;off();return}
  if(!once)say(`${k} 카드를 찾았어요. 그림을 맞춰 보고 있어요`);
  const words=text.toLowerCase().split(/[^a-z0-9]+/),code=c=>c.ab.length>1&&words.includes(c.ab.toLowerCase())?1:0;
  let list=[...all].sort((a,b)=>code(b)-code(a)||b.date.localeCompare(a.date)),score={};
@@ -214,17 +242,18 @@ async function identify(k,text,card,g,once){
  if(g!==gen)return;const pts=c=>(score[c.id]??-1)+code(c)*.15-(/Shadowless|Miscellaneous|Jumbo|Deck Exclusive/i.test(c.set)||/[(\[]/.test(c.name)?.12:0);list.sort((a,b)=>pts(b)-pts(a));
  const best=score[list[0].id]??null;console.log('그림',k,list.slice(0,4).map(c=>[c.name,c.set,score[c.id]]));
  if(once&&!(best>=.6))return;
- if(best!==null&&best<.3&&!code(list[0])){say('그림이 맞지 않아요. 카드를 네모에 맞춰 다시 비춰 주세요');return}
- shown=k;$('guide').classList.add('ok');navigator.vibrate?.(60);say('찾았어요! 다른 카드를 비추면 바로 바뀌어요');
+ if(best!==null&&best<.3&&!code(list[0])){say('그림이 맞지 않아요. 카드를 네모에 맞춰 다시 비춰 주세요');off();return}
+ shown=k;odd={};$('guide').classList.add('ok');navigator.vibrate?.(60);say(stream?'찾았어요! 다른 카드를 비추면 바로 바뀌어요':'찾았어요! 다른 카드를 보려면 ‘처음으로’를 눌러 주세요');
  const st={list,score:best,lang:'',auto:'읽는 중'};show($('result'),st);
  langOf(card,k,g).then(l=>{if(shown!==k||g!==gen||st.hand)return;st.auto=l?'자동':'못 읽음';st.lang=l||list[0].lang;
   const want=l==='en'?'en':l?'ja':'';if(want){const c=st.list.find(c=>c.lang===want&&(st.score===null||(score[c.id]??-1)>best-.25));if(c)st.list=[c,...st.list.filter(x=>x!==c)];st.nomatch=!c}
-  show($('result'),st)}).catch(e=>{console.error(e);st.auto='못 읽음';st.lang=list[0].lang;show($('result'),st)})}
+  show($('result'),st)}).catch(e=>{console.error(e);if(shown!==k||g!==gen)return;st.auto='못 읽음';st.lang=list[0].lang;show($('result'),st)})}
 async function langOf(card,k,g){const v=$('video');
  for(let i=0;i<3;i++){const l=await readLang(card);if(l||!stream||shown!==k||g!==gen)return l;card=grab(v,v.videoWidth,v.videoHeight)}return''}
 async function photo(f){if(!f)return;if(stream)camOff();if(!shop){say('시세를 불러온 뒤 다시 골라 주세요');return}
- const im=$('still');im.src=URL.createObjectURL(f);await im.decode();im.hidden=false;$('start').hidden=true;$('guide').hidden=true;shown='';$('result').textContent='';say('사진을 읽고 있어요');const g=++gen;
- for(const z of[1,1.05,.93,.86,.78,.7])for(let s=0;s<STEPS.length;s++){const card=grabPhoto(im,z),r=await readNum(card,s);if(g!==gen)return;if(r.k&&byNum.has(r.k)){await identify(r.k,r.text,card,g);if(shown)return}}
+ const im=$('still');im.src=URL.createObjectURL(f);try{await im.decode()}catch{im.hidden=true;$('start').hidden=false;say('이 사진은 열 수 없어요. 다른 사진을 골라 주세요');return}im.hidden=false;$('start').hidden=true;$('guide').hidden=true;shown='';$('result').textContent='';say('사진을 읽고 있어요');const g=++gen,un={};odd={};again();
+ for(const z of[1,1.05,.93,.86,.78,.7])for(let s=0;s<STEPS.length;s++){const card=grabPhoto(im,z),r=await readNum(card,s);if(g!==gen)return;if(r.k&&!byNum.has(r.k))un[r.k]=(un[r.k]||0)+1;if(r.k&&byNum.has(r.k)){await identify(r.k,r.text,card,g);if(g!==gen||shown)return;if(odd[r.k]>=3){suspect(r.k);return}}}
+ const k=Object.keys({...odd,...un}).sort((a,b)=>(odd[b]||un[b])-(odd[a]||un[a]))[0];if(k&&(odd[k]||un[k])>=3){suspect(k);return}
  say('번호를 읽지 못했어요. 카드를 바로 놓고 꽉 차게 찍은 사진을 골라 주세요')}
 
 // ── 결과 ──
@@ -266,10 +295,10 @@ function diagnose(st,c,lang){const auto=[],star=rarity(c).star,ask=star>=4?[...A
  if(st.score!==undefined){auto.push([1,'카드 번호가 공식 목록에 있어요']);if(st.score!==null){const ok=st.score>=.6;auto.push([ok,ok?'그림이 공식 카드와 잘 맞아요':'그림이 공식 카드와 조금 달라 보여요. 빛 반사일 수 있으니 다시 비춰 보세요']);if(!ok)pts++}
   if(st.nomatch&&!st.hand){pts++;auto.push([0,`${LANG[lang]} 글자인데 같은 그림의 ${lang==='en'?'미국판':'일본판'}을 찾지 못했어요`])}}
  const a=st.q||{},bad=ask.filter(x=>a[x[0]]==='bad'),good=ask.filter(x=>a[x[0]]==='ok').length;pts+=bad.reduce((s,x)=>s+x[3],0);
- const v=bad.length&&pts>=3?['bad','가품이 의심돼요','다른 점이 여러 개예요. 사기 전이라면 멈추고, 이미 가진 카드라면 같은 상품의 정품과 나란히 비교해 보세요.']:pts?['mid','한 번 더 확인해 주세요','다른 점이 있어요. 인쇄 차이나 빛 때문일 수도 있으니 정품 카드와 나란히 비교해 보세요.']:good>=5?['ok','정품의 특징과 잘 맞아요','확인한 항목에서 이상한 점이 없었어요. 아주 정교한 가품까지 가려내지는 못해요.']:['wait',good?`${ask.length}가지 중 ${good}가지 확인했어요`:'손으로 확인하면 진단해 드려요','카메라로는 재질을 알 수 없어요. 아래 항목을 카드와 비교해 눌러 주세요.'];
- return`<section class="diag ${v[0]}" aria-label="정품 진단"><h3>정품 · 가품 진단</h3><div class="verdict" role="status"><b>${v[1]}</b>${v[2]}</div>${auto.length?`<ul class="auto">${auto.map(([ok,t])=>`<li class="${ok?'y':'n'}">${esc(t)}</li>`).join('')}</ul>`:''}
+ const loud=bad.length||st.score!==undefined&&st.score!==null&&st.score<.6;const v=bad.length&&pts>=3?['bad','가품이 의심돼요','다른 점이 여러 개예요. 사기 전이라면 멈추고, 이미 가진 카드라면 같은 상품의 정품과 나란히 비교해 보세요.']:pts?['mid','한 번 더 확인해 주세요','다른 점이 있어요. 인쇄 차이나 빛 때문일 수도 있으니 정품 카드와 나란히 비교해 보세요.']:good>=5?['ok','정품의 특징과 잘 맞아요','확인한 항목에서 이상한 점이 없었어요. 아주 정교한 가품까지 가려내지는 못해요.']:['wait',good?`${ask.length}가지 중 ${good}가지 확인했어요`:'손으로 확인하면 진단해 드려요','카메라로는 재질을 알 수 없어요. 아래 항목을 카드와 비교해 눌러 주세요.'];
+ return{lv:v[0],loud,bad,top:v[0]==='bad'||v[0]==='mid'&&loud?`<div class="alert ${v[0]}" role="alert"><b>⚠ ${v[1]}</b>${[...bad.map(x=>x[0]+': '+x[2]),...auto.filter(x=>!x[0]).map(x=>x[1])].map(esc).join('<br>')}</div>`:'',html:`<section class="diag ${v[0]}" aria-label="정품 진단"><h3>정품 · 가품 진단</h3><div class="verdict" role="status"><b>${v[1]}</b>${v[2]}</div>${auto.length?`<ul class="auto">${auto.map(([ok,t])=>`<li class="${ok?'y':'n'}">${esc(t)}</li>`).join('')}</ul>`:''}
  <details data-k="diag"${st.open?.diag?' open':''}><summary>정품과 비교하기 (${ask.length}가지)</summary>${ask.map(([t,o,b])=>`<div class="ask"><b>${t}</b><button data-q="${t}" data-v="ok" aria-pressed="${a[t]==='ok'}"><i>정품</i>${o}</button><button data-q="${t}" data-v="bad" aria-pressed="${a[t]==='bad'}"><i>가품</i>${b}</button></div>`).join('')}
- <p class="note">이 진단은 참고용이에요. 비싼 카드는 PSA, BRG 같은 감정 업체에 맡기는 것이 확실해요.</p></details></section>`}
+ <p class="note">이 진단은 참고용이에요. 비싼 카드는 PSA, BRG 같은 감정 업체에 맡기는 것이 확실해요.</p></details></section>`}}
 
 // 판본별 가격. big = 고른 판본의 대표 가격
 function prices(st,c,lang){const ja=c.lang==='ja'?c:st.pair,en=c.lang==='en'?c:st.pair,v=st.local,wait=!st.ready,kr=shopPrice(ja,v,'kr'),jp=shopPrice(ja,v,'jp');
@@ -285,24 +314,25 @@ const priceTable=(P,lang,q)=>`<section><h3>나라별 가격</h3><div class="boar
  <h3>한국판 거래 가격 보기</h3><div class="links"><a class="btn" target="_blank" rel="noopener" href="https://kream.co.kr/search?keyword=${q}">크림</a><a class="btn sub" target="_blank" rel="noopener" href="https://m.bunjang.co.kr/search/products?q=${q}">번개장터</a><a class="btn sub" target="_blank" rel="noopener" href="https://search.shopping.naver.com/search/all?query=${q}">네이버쇼핑</a></div></section>`;
 
 function show(el,st){const c=st.list[0],lang=st.lang||c.lang,r=rarity(c),name=koName(c.name),wait=st.auto==='읽는 중'&&!st.hand;
- if(st.for!==c.id){Object.assign(st,{for:c.id,ready:false,pair:null,local:null,q:{}});
+ if(st.for!==c.id){Object.assign(st,{for:c.id,ready:false,pair:null,local:null,q:{},lv:''});
   (async()=>{const ok=()=>st.for===c.id&&el.contains(st.root);const own=c.lang==='ja'?local(c):null;
    if(own)own.then(v=>{if(ok()&&!st.ready){st.local=v;show(el,st)}});
    const o=await pair(c),v=await(own||(o?local(o):{kr:{},jp:{}}));if(ok()){Object.assign(st,{pair:o,local:v,ready:true});show(el,st)}})()}
  const P=prices(st,c,lang),b=P.own||P.ref,main_=P.own?P.own.src+(P.own.sold?' · 지금 품절':''):P.wait&&lang!=='zh'?LANG[lang]+' 가격을 찾고 있어요':P.ref?`${LANG[lang]} 가격이 없어 ${P.R.ja.length?'일본판':'미국판'} 값을 보여 줘요`:'가격 자료가 없는 카드예요';
  const p=main(c);let diff='';if(p?.prev&&b?.src.includes('TCGplayer')){const d=(p.m-p.prev)*shop.fx;if(Math.abs(d)>=10)diff=`지난 시세보다 ${won(Math.abs(d))} ${d>0?'올랐어요':'내렸어요'}`}
- const q=encodeURIComponent((name!==c.name?name:c.name).replace(/\s*[(\[].*$/,'')+(r.code&&r.star>=3?' '+r.code:'')+' 한글판');
- el.innerHTML=`<div class="card"><div class="top"><img src="${img(c.id)}" alt=""><div><h2>${esc(name)}</h2><p class="rar"><b>${esc(r.code||r.ko)}</b> <span aria-label="별 ${r.star}개">${'★'.repeat(r.star)}${'☆'.repeat(5-r.star)}</span></p><p class="note">${esc(c.num)}<br>${esc(c.set)}</p></div></div>
+ const q=encodeURIComponent((name!==c.name?name:c.name).replace(/\s*[(\[].*$/,'')+(r.code&&r.star>=3?' '+r.code:'')+' 한글판'),D=diagnose(st,c,lang);
+ el.innerHTML=`<div class="card">${D.top}<div class="top"><button class="zb" data-zoom="${+c.id}" aria-label="카드 크게 보기"><img src="${img(c.id)}" alt=""><small>크게 보기</small></button><div><h2>${esc(name)}</h2><p class="rar"><b>${esc(r.code||r.ko)}</b> <span aria-label="별 ${r.star}개">${'★'.repeat(r.star)}${'☆'.repeat(5-r.star)}</span></p><p class="note">${esc(c.num)}<br>${esc(c.set)}</p></div></div>
  <div class="chips" aria-label="판본">${Object.entries(LANG).map(([k,v])=>`<button data-lang="${k}" aria-pressed="${!wait&&k===lang}">${v}</button>`).join('')}</div>
  ${st.auto==='못 읽음'&&!st.hand?'<p class="note">판본 글자를 또렷하게 읽지 못했어요. 맞는 판본을 눌러 주세요.</p>':''}
  <div class="hero${P.own?'':' ref'}"><span>${wait?'판본을 확인하고 있어요':P.own?LANG[lang]+' 가격':'참고 가격'}</span><p class="big">${b?won(b.won):'자료 없음'}</p><span>${main_}</span>${diff?`<span>${diff}</span>`:''}</div>
  ${priceTable(P,lang,q)}
- ${diagnose(st,c,lang)}
+ ${D.html}
  <section><h3>레어 등급</h3><p style="margin:0"><b>${esc(r.ko)}${r.code?' ('+esc(r.code)+')':''}</b><br>${esc(r.why)}</p></section>
  <details class="box" data-k="info"${st.open?.info?' open':''}><summary>상품 정보 자세히</summary><dl>${name!==c.name?`<dt>영어 이름</dt><dd>${esc(c.name)}</dd>`:''}<dt>상품</dt><dd>${esc(c.set)}</dd><dt>번호</dt><dd>${esc(c.num)}</dd>${c.date?`<dt>발매</dt><dd>${esc(c.date)}</dd>`:''}${c.p.map(x=>`<dt>${esc(KIND[x.t]||x.t)}</dt><dd>${won(x.m*shop.fx)}${x.low&&x.low<=x.m*1.5?`<br><span class="en">최저 ${won(x.low*shop.fx)}</span>`:''}</dd>`).join('')}</dl></details>
  <button class="btn" data-add style="width:100%;margin-top:16px"${st.added===c.id+lang?' disabled':''}>${st.added===c.id+lang?'담았어요':'내 카드에 담기'}</button>
  ${st.list.length>1?`<h3>이 카드가 아니면 골라 주세요</h3><div class="others">${st.list.slice(1,13).map(o=>`<button data-id="${+o.id}"><img loading="lazy" src="${img(o.id)}" alt="">${esc(koName(o.name))}<br>${LANG[o.lang]}</button>`).join('')}</div>`:''}</div>`;
  st.root=el.firstElementChild;
+ if(D.lv!==st.lv){st.lv=D.lv;if(D.lv==='bad'){$('alarm').querySelector('div').innerHTML=`<ul>${D.bad.map(x=>`<li><b>${x[0]}</b>: ${x[2]}</li>`).join('')}</ul><p>사기 전이라면 멈추고, 이미 가진 카드라면 정품과 나란히 비교해 보세요. 이 진단은 참고용이에요.</p>`;if(!$('alarm').open)$('alarm').showModal();alarm(1)}else if(D.lv==='mid'&&D.loud)alarm()}
  for(const d of el.querySelectorAll('details'))d.ontoggle=()=>{(st.open??={})[d.dataset.k]=d.open};
  el.onclick=e=>{const b=e.target.closest('button');if(!b)return;
   if(b.dataset.q){const a=st.q,k=b.dataset.q;a[k]=a[k]===b.dataset.v?'':b.dataset.v;show(el,st);[...el.querySelectorAll('[data-q]')].find(x=>x.dataset.q===k&&x.dataset.v===b.dataset.v)?.focus({preventScroll:true})}
@@ -316,7 +346,7 @@ function search(){const q=$('q').value.trim().toLowerCase();$('picked').textCont
  const k=key(q),ws=q.split(/\s+/),hit=[];for(const c of shop.cards){if(lf&&c.lang!==lf)continue;if(k?key(c.num)===k:ws.every(w=>(c.s??=(c.name+' '+koName(c.name)+' '+c.num+' '+c.set).toLowerCase()).includes(w)))hit.push(c)}
  hit.sort((a,b)=>(main(b)?.m||0)-(main(a)?.m||0));
  $('found').innerHTML=`<p class="note">${hit.length.toLocaleString()}장${hit.length>50?' 중 비싼 순서로 50장':''}</p><div class="list">${hit.slice(0,50).map(c=>line(c,LANG[c.lang])).join('')}</div>`}
-const line=(c,l,x='',p=kwon(c))=>`<div><img loading="lazy" src="${img(c.id)}" alt=""><button class="go" data-id="${+c.id}"><strong>${esc(koName(c.name))}</strong><br><span class="en">${l} · ${esc(c.num)} · ${esc(rarity(c).code||rarity(c).ko)}</span></button><div class="p">${p}${x}</div></div>`;
+const line=(c,l,x='',p=kwon(c))=>`<div><button class="zb" data-zoom="${+c.id}" aria-label="${esc(koName(c.name))} 크게 보기"><img loading="lazy" src="${img(c.id)}" alt=""></button><button class="go" data-id="${+c.id}"><strong>${esc(koName(c.name))}</strong><br><span class="en">${l} · ${esc(c.num)} · ${esc(rarity(c).code||rarity(c).ko)}</span></button><div class="p">${p}${x}</div></div>`;
 $('found').onclick=e=>{const b=e.target.closest('[data-id]');if(b){const c=byId.get(+b.dataset.id);show($('picked'),{list:[c],lang:c.lang,hand:true});$('picked').scrollIntoView({block:'start'})}};
 let timer;$('q').oninput=()=>{clearTimeout(timer);timer=setTimeout(search,250)};
 $('langs').onclick=e=>{const b=e.target.closest('button');if(!b)return;lf=b.dataset.l;for(const x of $('langs').children)x.setAttribute('aria-pressed',x===b);search()};
@@ -332,7 +362,7 @@ async function refreshMine(){if(!shop)return;const now={};for(const x of getMine
 $('box').onclick=e=>{const b=e.target.closest('[data-del]');if(b){const m=getMine();m.splice(+b.dataset.del,1);setMine(m)}};
 
 document.querySelector('nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;for(const x of document.querySelectorAll('nav button')){x.setAttribute('aria-selected',x===b);$(x.dataset.t).hidden=x!==b}if(b.dataset.t==='find')search();if(b.dataset.t==='mine'){mine();refreshMine()}};
-$('on').onclick=camOn;$('off').onclick=camOff;$('pick').onclick=()=>$('file').click();$('file').onchange=e=>{photo(e.target.files[0]);e.target.value=''};
+$('on').onclick=camOn;$('off').onclick=camOff;$('again').onclick=restart;$('pick').onclick=()=>$('file').click();$('file').onchange=e=>{photo(e.target.files[0]);e.target.value=''};
 load();navigator.permissions?.query({name:'camera'}).then(p=>p.state==='granted'&&camOn()).catch(()=>{});
 }
 </script>
