@@ -244,10 +244,12 @@ function shopPrice(c,v,k){if(!c||!v?.[k])return null;const n=+c.num.split('/')[0
  const o=l.filter(x=>!isMirror(x[0])).sort((a,b)=>a[2]-b[2]||a[1]-b[1])[0]||l[0],f=x=>({won:w(x),raw:x[1],sold:!!x[2],url:url(x),name:x[0]});return{...f(o),more:l.filter(x=>x!==o&&isMirror(x[0])).map(x=>({...f(x),pat:pattern(x[0])}))}}
 
 // 다른 나라판 짝: 이름이 같고 발매일이 가까운 카드의 공식 그림을 비교해 확실할 때만 잇는다(측정 기록은 CLAUDE.md)
+// 그림이 같아도 값이 크게 다른 대회·홍보용 특별판은 짝으로 쓰지 않는다
+const special=c=>!c.ab||/Prize Pack|Jumbo|World Champ|Exclusives|Miscellaneous|League|Trick or Trade|Battle Academy|Promo|McDonald/i.test(c.set)||/Stamp|Staff|Prerelease/i.test(c.name);
 const PAIR=new Map(), baseName=c=>c.b??=c.name.replace(/\s*[(\[].*$/,'').replace(/\s*-\s*[\w/]+$/,'').trim().toLowerCase();
 const picSig=async u=>{const im=new Image();im.src=u;await im.decode();const c=cv(im.width,im.height);c.getContext('2d').drawImage(im,0,0);const s=half(c);return sig(s,0,0,s.width,s.height)};
-const pair=c=>{if(!PAIR.has(c.id))PAIR.set(c.id,(async()=>{const t=Date.parse(c.date),en=c.lang==='ja',nm=baseName(c);if(!t)return null;
- const l=shop.cards.filter(x=>{if(x.lang===c.lang||!x.num.includes('/')||baseName(x)!==nm)return false;const d=(Date.parse(x.date)-t)/864e5*(en?1:-1);return d>-40&&d<480}).sort((a,b)=>(b.ab?1:0)-(a.ab?1:0)).slice(0,23);if(!l.length)return null;
+const pair=c=>{if(!PAIR.has(c.id))PAIR.set(c.id,(async()=>{const t=Date.parse(c.date),en=c.lang==='ja',nm=baseName(c);if(!t)return null;const gap=x=>(Date.parse(x.date)-t)/864e5*(en?1:-1);
+ const l=shop.cards.filter(x=>{if(x.lang===c.lang||!x.num.includes('/')||baseName(x)!==nm||special(x))return false;const d=gap(x);return d>-420&&d<480}).sort((a,b)=>Math.abs(gap(a)-90)-Math.abs(gap(b)-90)).slice(0,23);if(!l.length)return null;
  const ids=[c.id,...l.map(x=>x.id)],th=Object.assign({},...await Promise.all([ids.slice(0,12),ids.slice(12)].filter(a=>a.length).map(a=>call('getThumbs',a))));if(!th[c.id])return null;
  const me=await picSig(th[c.id]);let best=null,top=.75;for(const x of l){if(!th[x.id])continue;const s=await picSig(th[x.id]).then(b=>me.reduce((p,q,i)=>p+q*b[i],0)/3,()=>0);if(s>top+.01){top=s;best=x}}return best})().catch(e=>{console.error(e);PAIR.delete(c.id);return null}));return PAIR.get(c.id)};
 
