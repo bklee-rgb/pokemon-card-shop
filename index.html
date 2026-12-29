@@ -102,7 +102,7 @@ const $=i=>document.getElementById(i), esc=s=>String(s).replace(/[&<>"']/g,c=>'&
 const won=n=>(n>=1000?Math.round(n/100)*100:Math.round(n/10)*10).toLocaleString('ko-KR')+'원';
 const img=id=>`https://tcgplayer-cdn.tcgplayer.com/product/${+id}_200w.jpg`;
 // 구글 안에서 열리면 google.script.run, 다른 곳(깃허브)에서 열리면 구글 서버 주소로 받는다
-const API='';
+const API='https://script.google.com/macros/s/AKfycbx3pqlIF-nj2NSftki5MV-HQUeDGlRIlV08j8gRbsiIfJtT5BpgYk1Ds7qZcUd1BjWW0A/exec';
 const call=(fn,a)=>window.google?.script?new Promise((ok,no)=>google.script.run.withSuccessHandler(ok).withFailureHandler(no)[fn](a)):fetch(API+'?api='+fn+'&a='+encodeURIComponent(a)).then(r=>r.json());
 const LANG={ko:'한국판',ja:'일본판',en:'미국판',zh:'중국판'};
 let shop=null, byNum=new Map(), byId=new Map();
